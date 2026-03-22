@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 internal sealed class DataGridState
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridState>();
+
     public List<DataGridColumnState> Columns { get; } = new();
 
     public List<DataGridRowState> Rows { get; } = new();
@@ -18,68 +21,279 @@ internal sealed class DataGridState
 
 internal sealed class DataGridColumnState
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridColumnState>();
+
     public required DataGridColumn Column { get; init; }
 
-    public int DisplayIndex { get; set; }
+    public int DisplayIndex
+    {
+        get => _displayIndex;
+        set
+        {
+            Log.Debug("[DataGridColumnState] DisplayIndex changing from={OldDisplayIndex} to={NewDisplayIndex}", _displayIndex, value);
+            _displayIndex = value;
+        }
+    }
 
-    public float Width { get; set; }
+    private int _displayIndex;
 
-    public DataGridSortDirection SortDirection { get; set; }
+    public float Width
+    {
+        get => _width;
+        set
+        {
+            Log.Debug("[DataGridColumnState] Width changing from={OldWidth} to={NewWidth}", _width, value);
+            _width = value;
+        }
+    }
 
-    public string HeaderText =>
-        string.IsNullOrWhiteSpace(Column.Header)
-            ? (string.IsNullOrWhiteSpace(Column.BindingPath) ? "Value" : Column.BindingPath)
-            : Column.Header;
+    private float _width;
+
+    public DataGridSortDirection SortDirection
+    {
+        get => _sortDirection;
+        set
+        {
+            Log.Debug("[DataGridColumnState] SortDirection changing from={OldSortDirection} to={NewSortDirection}", _sortDirection, value);
+            _sortDirection = value;
+        }
+    }
+
+    private DataGridSortDirection _sortDirection;
+
+    public string HeaderText
+    {
+        get
+        {
+            Log.Debug("[DataGridColumnState] HeaderText accessed, Column.Header={Header}, Column.BindingPath={BindingPath}", Column.Header, Column.BindingPath);
+            if (string.IsNullOrWhiteSpace(Column.Header))
+            {
+                if (string.IsNullOrWhiteSpace(Column.BindingPath))
+                {
+                    Log.Debug("[DataGridColumnState] HeaderText returning default 'Value'");
+                    return "Value";
+                }
+                Log.Debug("[DataGridColumnState] HeaderText returning BindingPath={BindingPath}", Column.BindingPath);
+                return Column.BindingPath;
+            }
+            Log.Debug("[DataGridColumnState] HeaderText returning Header={Header}", Column.Header);
+            return Column.Header;
+        }
+    }
 }
 
 internal sealed class DataGridRowState
 {
-    public int RowIndex { get; set; }
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridRowState>();
 
-    public object? Item { get; set; }
+    public int RowIndex
+    {
+        get => _rowIndex;
+        set
+        {
+            Log.Debug("[DataGridRowState] RowIndex changing from={OldRowIndex} to={NewRowIndex}", _rowIndex, value);
+            _rowIndex = value;
+        }
+    }
 
-    public bool AreDetailsVisible { get; set; }
+    private int _rowIndex;
+
+    public object? Item
+    {
+        get => _item;
+        set
+        {
+            Log.Debug("[DataGridRowState] Item changing from={OldItemType} to={NewItemType}", _item?.GetType().Name ?? "null", value?.GetType().Name ?? "null");
+            _item = value;
+        }
+    }
+
+    private object? _item;
+
+    public bool AreDetailsVisible
+    {
+        get => _areDetailsVisible;
+        set
+        {
+            Log.Debug("[DataGridRowState] AreDetailsVisible changing from={OldAreDetailsVisible} to={NewAreDetailsVisible}", _areDetailsVisible, value);
+            _areDetailsVisible = value;
+        }
+    }
+
+    private bool _areDetailsVisible;
 }
 
 internal sealed class DataGridSelectionState
 {
-    public int SelectedRowIndex { get; set; } = -1;
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridSelectionState>();
 
-    public int SelectedColumnIndex { get; set; } = -1;
+    public int SelectedRowIndex
+    {
+        get => _selectedRowIndex;
+        set
+        {
+            Log.Debug("[DataGridSelectionState] SelectedRowIndex changing from={OldSelectedRowIndex} to={NewSelectedRowIndex}", _selectedRowIndex, value);
+            _selectedRowIndex = value;
+        }
+    }
+
+    private int _selectedRowIndex = -1;
+
+    public int SelectedColumnIndex
+    {
+        get => _selectedColumnIndex;
+        set
+        {
+            Log.Debug("[DataGridSelectionState] SelectedColumnIndex changing from={OldSelectedColumnIndex} to={NewSelectedColumnIndex}", _selectedColumnIndex, value);
+            _selectedColumnIndex = value;
+        }
+    }
+
+    private int _selectedColumnIndex = -1;
 
     public HashSet<long> SelectedCellKeys { get; } = new();
 
-    public bool AllCellsSelected { get; set; }
+    public bool AllCellsSelected
+    {
+        get => _allCellsSelected;
+        set
+        {
+            Log.Debug("[DataGridSelectionState] AllCellsSelected changing from={OldAllCellsSelected} to={NewAllCellsSelected}", _allCellsSelected, value);
+            _allCellsSelected = value;
+        }
+    }
 
-    public int CellAnchorRowIndex { get; set; } = -1;
+    private bool _allCellsSelected;
 
-    public int CellAnchorColumnIndex { get; set; } = -1;
+    public int CellAnchorRowIndex
+    {
+        get => _cellAnchorRowIndex;
+        set
+        {
+            Log.Debug("[DataGridSelectionState] CellAnchorRowIndex changing from={OldCellAnchorRowIndex} to={NewCellAnchorRowIndex}", _cellAnchorRowIndex, value);
+            _cellAnchorRowIndex = value;
+        }
+    }
 
-    public int CurrentRowIndex { get; set; } = -1;
+    private int _cellAnchorRowIndex = -1;
 
-    public int CurrentColumnIndex { get; set; } = -1;
+    public int CellAnchorColumnIndex
+    {
+        get => _cellAnchorColumnIndex;
+        set
+        {
+            Log.Debug("[DataGridSelectionState] CellAnchorColumnIndex changing from={OldCellAnchorColumnIndex} to={NewCellAnchorColumnIndex}", _cellAnchorColumnIndex, value);
+            _cellAnchorColumnIndex = value;
+        }
+    }
+
+    private int _cellAnchorColumnIndex = -1;
+
+    public int CurrentRowIndex
+    {
+        get => _currentRowIndex;
+        set
+        {
+            Log.Debug("[DataGridSelectionState] CurrentRowIndex changing from={OldCurrentRowIndex} to={NewCurrentRowIndex}", _currentRowIndex, value);
+            _currentRowIndex = value;
+        }
+    }
+
+    private int _currentRowIndex = -1;
+
+    public int CurrentColumnIndex
+    {
+        get => _currentColumnIndex;
+        set
+        {
+            Log.Debug("[DataGridSelectionState] CurrentColumnIndex changing from={OldCurrentColumnIndex} to={NewCurrentColumnIndex}", _currentColumnIndex, value);
+            _currentColumnIndex = value;
+        }
+    }
+
+    private int _currentColumnIndex = -1;
 }
 
 internal sealed class DataGridEditState
 {
-    public int EditingRowIndex { get; set; } = -1;
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridEditState>();
 
-    public int EditingColumnIndex { get; set; } = -1;
+    public int EditingRowIndex
+    {
+        get => _editingRowIndex;
+        set
+        {
+            Log.Debug("[DataGridEditState] EditingRowIndex changing from={OldEditingRowIndex} to={NewEditingRowIndex}", _editingRowIndex, value);
+            _editingRowIndex = value;
+        }
+    }
 
-    public UIElement? ActiveEditorElement { get; set; }
+    private int _editingRowIndex = -1;
 
-    public DataGridEditTriggerSource TriggerSource { get; set; }
+    public int EditingColumnIndex
+    {
+        get => _editingColumnIndex;
+        set
+        {
+            Log.Debug("[DataGridEditState] EditingColumnIndex changing from={OldEditingColumnIndex} to={NewEditingColumnIndex}", _editingColumnIndex, value);
+            _editingColumnIndex = value;
+        }
+    }
 
-    public object? OriginalValue { get; set; }
+    private int _editingColumnIndex = -1;
+
+    public UIElement? ActiveEditorElement
+    {
+        get => _activeEditorElement;
+        set
+        {
+            Log.Debug("[DataGridEditState] ActiveEditorElement changing from={OldActiveEditorElementType} to={NewActiveEditorElementType}",
+                _activeEditorElement?.GetType().Name ?? "null",
+                value?.GetType().Name ?? "null");
+            _activeEditorElement = value;
+        }
+    }
+
+    private UIElement? _activeEditorElement;
+
+    public DataGridEditTriggerSource TriggerSource
+    {
+        get => _triggerSource;
+        set
+        {
+            Log.Debug("[DataGridEditState] TriggerSource changing from={OldTriggerSource} to={NewTriggerSource}", _triggerSource, value);
+            _triggerSource = value;
+        }
+    }
+
+    private DataGridEditTriggerSource _triggerSource;
+
+    public object? OriginalValue
+    {
+        get => _originalValue;
+        set
+        {
+            Log.Debug("[DataGridEditState] OriginalValue changing from={OldOriginalValueType} to={NewOriginalValueType}",
+                _originalValue?.GetType().Name ?? "null",
+                value?.GetType().Name ?? "null");
+            _originalValue = value;
+        }
+    }
+
+    private object? _originalValue;
 
     public bool IsEditing => EditingRowIndex >= 0 && EditingColumnIndex >= 0 && ActiveEditorElement != null;
 
     public void Reset()
     {
+        Log.Information("[DataGridEditState] Reset called");
+        Log.Debug("[DataGridEditState] Resetting state: EditingRowIndex={EditingRowIndex}, EditingColumnIndex={EditingColumnIndex}, TriggerSource={TriggerSource}",
+            EditingRowIndex, EditingColumnIndex, TriggerSource);
         EditingRowIndex = -1;
         EditingColumnIndex = -1;
         ActiveEditorElement = null;
         TriggerSource = DataGridEditTriggerSource.None;
         OriginalValue = null;
+        Log.Information("[DataGridEditState] Reset completed");
     }
 }

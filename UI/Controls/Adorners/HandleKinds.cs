@@ -1,4 +1,5 @@
 using System;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
@@ -33,11 +34,17 @@ public enum HandleKind
 
 public sealed class HandleDragDeltaEventArgs : EventArgs
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<HandleDragDeltaEventArgs>();
+
     public HandleDragDeltaEventArgs(HandleKind handle, float horizontalChange, float verticalChange)
     {
+        Log.Debug("[HandleKinds] HandleDragDeltaEventArgs constructor entered with handle={Handle}, horizontalChange={HorizontalChange}, verticalChange={VerticalChange}", handle, horizontalChange, verticalChange);
+
         Handle = handle;
         HorizontalChange = horizontalChange;
         VerticalChange = verticalChange;
+
+        Log.Debug("[HandleKinds] HandleDragDeltaEventArgs constructed successfully with Handle={Handle}, HorizontalChange={HorizontalChange}, VerticalChange={VerticalChange}", Handle, HorizontalChange, VerticalChange);
     }
 
     public HandleKind Handle { get; }

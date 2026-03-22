@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 public sealed class DataGridAutoGeneratingColumnEventArgs : EventArgs
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridAutoGeneratingColumnEventArgs>();
+
     public DataGridAutoGeneratingColumnEventArgs(string propertyName, Type propertyType, DataGridColumn column)
     {
+        Log.Debug("[DataGridAutoGeneratingColumnEventArgs] Constructor called with propertyName={PropertyName}, propertyType={PropertyType}, column={Column}", propertyName, propertyType, column);
         PropertyName = propertyName;
         PropertyType = propertyType;
         Column = column;
@@ -23,8 +27,11 @@ public sealed class DataGridAutoGeneratingColumnEventArgs : EventArgs
 
 public sealed class SelectedCellsChangedEventArgs : EventArgs
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<SelectedCellsChangedEventArgs>();
+
     public SelectedCellsChangedEventArgs(IReadOnlyList<DataGridCellInfo> removedCells, IReadOnlyList<DataGridCellInfo> addedCells)
     {
+        Log.Debug("[SelectedCellsChangedEventArgs] Constructor called with removedCells count={RemovedCellsCount}, addedCells count={AddedCellsCount}", removedCells.Count, addedCells.Count);
         RemovedCells = removedCells;
         AddedCells = addedCells;
     }
@@ -36,8 +43,11 @@ public sealed class SelectedCellsChangedEventArgs : EventArgs
 
 public sealed class DataGridBeginningEditEventArgs : EventArgs
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridBeginningEditEventArgs>();
+
     public DataGridBeginningEditEventArgs(object? item, int rowIndex, DataGridColumn column, int columnIndex, DataGridEditTriggerSource triggerSource)
     {
+        Log.Debug("[DataGridBeginningEditEventArgs] Constructor called with item={Item}, rowIndex={RowIndex}, column={Column}, columnIndex={ColumnIndex}, triggerSource={TriggerSource}", item, rowIndex, column, columnIndex, triggerSource);
         Item = item;
         RowIndex = rowIndex;
         Column = column;
@@ -60,8 +70,11 @@ public sealed class DataGridBeginningEditEventArgs : EventArgs
 
 public sealed class DataGridPreparingCellForEditEventArgs : EventArgs
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridPreparingCellForEditEventArgs>();
+
     public DataGridPreparingCellForEditEventArgs(object? item, int rowIndex, DataGridColumn column, int columnIndex, UIElement editingElement)
     {
+        Log.Debug("[DataGridPreparingCellForEditEventArgs] Constructor called with item={Item}, rowIndex={RowIndex}, column={Column}, columnIndex={ColumnIndex}, editingElement={EditingElement}", item, rowIndex, column, columnIndex, editingElement);
         Item = item;
         RowIndex = rowIndex;
         Column = column;
@@ -82,8 +95,11 @@ public sealed class DataGridPreparingCellForEditEventArgs : EventArgs
 
 public sealed class DataGridCellEditEndingEventArgs : EventArgs
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridCellEditEndingEventArgs>();
+
     public DataGridCellEditEndingEventArgs(object? item, int rowIndex, DataGridColumn column, int columnIndex, UIElement editingElement, DataGridEditAction editAction)
     {
+        Log.Debug("[DataGridCellEditEndingEventArgs] Constructor called with item={Item}, rowIndex={RowIndex}, column={Column}, columnIndex={ColumnIndex}, editingElement={EditingElement}, editAction={EditAction}", item, rowIndex, column, columnIndex, editingElement, editAction);
         Item = item;
         RowIndex = rowIndex;
         Column = column;
@@ -109,8 +125,11 @@ public sealed class DataGridCellEditEndingEventArgs : EventArgs
 
 public sealed class DataGridRowEditEndingEventArgs : EventArgs
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGridRowEditEndingEventArgs>();
+
     public DataGridRowEditEndingEventArgs(object? item, int rowIndex, DataGridEditAction editAction)
     {
+        Log.Debug("[DataGridRowEditEndingEventArgs] Constructor called with item={Item}, rowIndex={RowIndex}, editAction={EditAction}", item, rowIndex, editAction);
         Item = item;
         RowIndex = rowIndex;
         EditAction = editAction;

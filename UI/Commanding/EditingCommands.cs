@@ -1,7 +1,17 @@
+using InkkSlinger.Logging;
+
 namespace InkkSlinger;
 
 public static class EditingCommands
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor(typeof(EditingCommands));
+
+    static EditingCommands()
+    {
+        Log.Debug("[EditingCommands] Static constructor entered");
+        Log.Information("[EditingCommands] EditingCommands class initialized with {CommandCount} commands", 63);
+    }
+
     public static readonly RoutedCommand Backspace = new(nameof(Backspace), typeof(EditingCommands));
     public static readonly RoutedCommand Delete = new(nameof(Delete), typeof(EditingCommands));
     public static readonly RoutedCommand DeletePreviousWord = new(nameof(DeletePreviousWord), typeof(EditingCommands));

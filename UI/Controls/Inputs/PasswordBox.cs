@@ -5,11 +5,13 @@ using System.Text;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputControl, IUiRootUpdateParticipant
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<PasswordBox>();
     private static readonly Lazy<Style> DefaultPasswordBoxStyle = new(BuildDefaultPasswordBoxStyle);
 
     public static readonly RoutedEvent PasswordChangedEvent =
@@ -35,6 +37,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
                     var text = value as string ?? string.Empty;
                     if (dependencyObject is PasswordBox passwordBox && passwordBox.MaxLength > 0 && text.Length > passwordBox.MaxLength)
                     {
+                        Log.Debug("[PasswordBox] Password coerced to MaxLength={MaxLength}", passwordBox.MaxLength);
                         return text[..passwordBox.MaxLength];
                     }
 
@@ -311,15 +314,25 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public PasswordBox()
     {
+        Log.Debug("[PasswordBox] Constructor entry");
         TextWrapping = TextWrapping.NoWrap;
         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         _editor.SetText(Password, preserveCaret: false);
+        Log.Debug("[PasswordBox] Constructor exit");
     }
 
     public event EventHandler<RoutedSimpleEventArgs> PasswordChanged
     {
-        add => AddHandler(PasswordChangedEvent, value);
-        remove => RemoveHandler(PasswordChangedEvent, value);
+        add
+        {
+            Log.Debug("[PasswordBox] PasswordChanged event handler added");
+            AddHandler(PasswordChangedEvent, value);
+        }
+        remove
+        {
+            Log.Debug("[PasswordBox] PasswordChanged event handler removed");
+            RemoveHandler(PasswordChangedEvent, value);
+        }
     }
 
     public string Password
@@ -339,7 +352,11 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             return GetValue<string>(PasswordProperty) ?? string.Empty;
         }
 
-        set => SetValue(PasswordProperty, value);
+        set
+        {
+            Log.Debug("[PasswordBox] Password property setter called with length={Length}", value?.Length ?? 0);
+            SetValue(PasswordProperty, value);
+        }
     }
 
     public new Color Foreground
@@ -452,6 +469,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public PasswordBoxPerformanceSnapshot GetPerformanceSnapshot()
     {
+        Log.Debug("[PasswordBox] GetPerformanceSnapshot called");
         var syncMilliseconds = TicksToMilliseconds(_perfTextSyncTicks);
         return new PasswordBoxPerformanceSnapshot(
             _perfCommitCount,
@@ -505,6 +523,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public void ResetPerformanceSnapshot()
     {
+        Log.Information("[PasswordBox] ResetPerformanceSnapshot called");
         _perfCommitCount = 0;
         _perfDeferredSyncScheduledCount = 0;
         _perfDeferredSyncFlushCount = 0;
@@ -576,6 +595,8 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             return;
         }
 
+        Log.Debug("[PasswordBox] RecordInputMutationTiming totalTicks={TotalTicks}, editTicks={EditTicks}, commitTicks={CommitTicks}, ensureCaretTicks={EnsureCaretTicks}",
+            totalTicks, editTicks, commitTicks, ensureCaretTicks);
         _perfInputMutationSampleCount++;
         _perfInputMutationTotalTicks += totalTicks;
         _perfInputMutationMaxTicks = Math.Max(_perfInputMutationMaxTicks, totalTicks);
@@ -592,6 +613,8 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             return;
         }
 
+        Log.Debug("[PasswordBox] RecordRenderTiming totalTicks={TotalTicks}, viewportTicks={ViewportTicks}, selectionTicks={SelectionTicks}, textTicks={TextTicks}, caretTicks={CaretTicks}",
+            totalTicks, viewportTicks, selectionTicks, textTicks, caretTicks);
         _perfRenderSampleCount++;
         _perfRenderTotalTicks += totalTicks;
         _perfRenderMaxTicks = Math.Max(_perfRenderMaxTicks, totalTicks);
@@ -609,6 +632,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             return;
         }
 
+        Log.Debug("[PasswordBox] RecordViewportStateTiming ticks={Ticks}, cacheHit={CacheHit}", ticks, cacheHit);
         _perfViewportStateSampleCount++;
         if (cacheHit)
         {
@@ -637,6 +661,8 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             return;
         }
 
+        Log.Debug("[PasswordBox] RecordEnsureCaretTiming totalTicks={TotalTicks}, viewportTicks={ViewportTicks}, lineLookupTicks={LineLookupTicks}, widthTicks={WidthTicks}, offsetAdjustTicks={OffsetAdjustTicks}, usedFastPath={UsedFastPath}",
+            totalTicks, viewportTicks, lineLookupTicks, widthTicks, offsetAdjustTicks, usedFastPath);
         _perfEnsureCaretSampleCount++;
         if (usedFastPath)
         {
@@ -658,6 +684,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void ResetCaretLineHint()
     {
+        Log.Debug("[PasswordBox] ResetCaretLineHint");
         _hasCaretLineHint = false;
         _caretLineHintIndex = 0;
         _caretLineHintStart = 0;
@@ -666,6 +693,8 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void UpdateCaretLineHint(int lineIndex, LayoutLine line)
     {
+        Log.Debug("[PasswordBox] UpdateCaretLineHint lineIndex={LineIndex}, lineStart={LineStart}, lineLength={LineLength}",
+            lineIndex, line.StartIndex, line.Length);
         _hasCaretLineHint = true;
         _caretLineHintIndex = Math.Max(0, lineIndex);
         _caretLineHintStart = Math.Max(0, line.StartIndex);
@@ -678,11 +707,13 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     internal void PrimeLayoutCacheForTests(float contentWidth)
     {
+        Log.Debug("[PasswordBox] PrimeLayoutCacheForTests contentWidth={ContentWidth}", contentWidth);
         _ = BuildLayoutLines(contentWidth);
     }
 
     public override void Update(GameTime gameTime)
     {
+        Log.Debug("[PasswordBox] Update entry gameTime={GameTime}", gameTime.TotalGameTime);
         base.Update(gameTime);
         UpdatePasswordBoxState(gameTime);
     }
@@ -691,16 +722,19 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     void IUiRootUpdateParticipant.UpdateFromUiRoot(GameTime gameTime)
     {
+        Log.Debug("[PasswordBox] UpdateFromUiRoot entry gameTime={GameTime}", gameTime.TotalGameTime);
         RecordUpdateCallFromUiRoot();
         UpdatePasswordBoxState(gameTime);
     }
 
     private void UpdatePasswordBoxState(GameTime gameTime)
     {
+        Log.Debug("[PasswordBox] UpdatePasswordBoxState entry gameTime={GameTime}", gameTime.TotalGameTime);
         _secondsSinceLastTextMutation += (float)gameTime.ElapsedGameTime.TotalSeconds;
 
         if (_hasPendingEnsureCaretVisible)
         {
+            Log.Debug("[PasswordBox] UpdatePasswordBoxState: pending caret visible, calling EnsureCaretVisible");
             EnsureCaretVisible();
             _hasPendingEnsureCaretVisible = false;
         }
@@ -710,18 +744,21 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             _pendingTextSyncSeconds += (float)gameTime.ElapsedGameTime.TotalSeconds;
             if (ShouldFlushPendingTextSyncInUpdate())
             {
+                Log.Debug("[PasswordBox] UpdatePasswordBoxState: flushing pending text sync");
                 CommitPendingTextSync();
             }
         }
 
         if (!IsEnabled || !IsFocused)
         {
+            Log.Debug("[PasswordBox] UpdatePasswordBoxState: early exit IsEnabled={IsEnabled}, IsFocused={IsFocused}", IsEnabled, IsFocused);
             return;
         }
 
         _caretBlinkSeconds += (float)gameTime.ElapsedGameTime.TotalSeconds;
         if (_caretBlinkSeconds >= 0.53f)
         {
+            Log.Debug("[PasswordBox] UpdatePasswordBoxState: caret blink toggle");
             _caretBlinkSeconds = 0f;
             _isCaretVisible = !_isCaretVisible;
             InvalidateCaretVisualRegion();
@@ -730,6 +767,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     protected override Vector2 MeasureOverride(Vector2 availableSize)
     {
+        Log.Debug("[PasswordBox] MeasureOverride entry availableSize={AvailableSize}", availableSize);
         var desired = base.MeasureOverride(availableSize);
         var border = BorderThickness * 2f;
         var padding = Padding;
@@ -758,12 +796,14 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
         desired.X = MathF.Max(desired.X, MathF.Max(minWidth, padding.Horizontal + border + textWidth));
         desired.Y = MathF.Max(desired.Y, minHeight);
+        Log.Debug("[PasswordBox] MeasureOverride exit desired={Desired}", desired);
         return desired;
     }
 
     protected override void OnRender(SpriteBatch spriteBatch)
     {
         var renderStart = Stopwatch.GetTimestamp();
+        Log.Debug("[PasswordBox] OnRender entry");
         var slot = LayoutSlot;
         var hasTemplateRoot = HasTemplateRoot;
         if (hasTemplateRoot)
@@ -882,12 +922,14 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
         var renderTotalTicks = Stopwatch.GetTimestamp() - renderStart;
         RecordRenderTiming(renderTotalTicks, viewportTicks, selectionTicks, textTicks, caretTicks);
+        Log.Debug("[PasswordBox] OnRender exit");
     }
 
     protected override bool ShouldAutoDrawVisualChildren => !HasTemplateRoot;
 
     internal override IEnumerable<UIElement> GetRetainedRenderChildren()
     {
+        Log.Debug("[PasswordBox] GetRetainedRenderChildren entry HasTemplateRoot={HasTemplateRoot}", HasTemplateRoot);
         if (HasTemplateRoot)
         {
             yield break;
@@ -901,31 +943,22 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void DrawTemplateVisualTree(SpriteBatch spriteBatch)
     {
+        Log.Debug("[PasswordBox] DrawTemplateVisualTree entry");
         foreach (var child in base.GetVisualChildren())
         {
             child.Draw(spriteBatch);
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
     protected override Style? GetFallbackStyle()
     {
+        Log.Debug("[PasswordBox] GetFallbackStyle entry");
         return DefaultPasswordBoxStyle.Value;
     }
 
     protected override void OnDependencyPropertyChanged(DependencyPropertyChangedEventArgs args)
     {
+        Log.Debug("[PasswordBox] OnDependencyPropertyChanged entry property={Property}", args.Property?.Name ?? "null");
         base.OnDependencyPropertyChanged(args);
 
         if (ReferenceEquals(args.Property, FontSizeProperty) ||
@@ -945,6 +978,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
                 ReferenceEquals(args.Property, PasswordCharProperty) ||
                 ReferenceEquals(args.Property, RevealPasswordProperty))
             {
+                Log.Debug("[PasswordBox] OnDependencyPropertyChanged: clearing glyph width cache");
                 _glyphWidthCache.Clear();
             }
 
@@ -958,22 +992,27 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
         if (character == '\r' || character == '\n' || character == '\t')
         {
+            Log.Debug("[PasswordBox] TryMapTextInput: rejected control character={Character}", (int)character);
             return false;
         }
 
         if (char.IsControl(character))
         {
+            Log.Debug("[PasswordBox] TryMapTextInput: rejected control character={Character}", (int)character);
             return false;
         }
 
         text = character.ToString();
+        Log.Debug("[PasswordBox] TryMapTextInput: mapped character={Character} to text={Text}", (int)character, text);
         return true;
     }
 
     private void OnPasswordPropertyChanged(string text)
     {
+        Log.Debug("[PasswordBox] OnPasswordPropertyChanged entry text length={Length}", text?.Length ?? 0);
         if (_isUpdatingTextFromEditor)
         {
+            Log.Debug("[PasswordBox] OnPasswordPropertyChanged: early exit _isUpdatingTextFromEditor=true");
             return;
         }
 
@@ -988,6 +1027,8 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void CommitEditorText(TextEditDelta editDelta)
     {
+        Log.Debug("[PasswordBox] CommitEditorText entry editDelta.IsValid={IsValid}, editDelta.DeltaLength={DeltaLength}",
+            editDelta.IsValid, editDelta.DeltaLength);
         var previousLayout = _layoutCache;
         var previousLayoutWidth = _layoutCacheWidth;
         var previousLayoutWrapping = _layoutCacheWrapping;
@@ -1013,6 +1054,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
         if (appliedNoWrapEdit)
         {
+            Log.Debug("[PasswordBox] CommitEditorText: applied no-wrap edit");
             InvalidateViewportLayoutCache();
             InvalidateVisibleTextBatchCache();
         }
@@ -1022,6 +1064,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             if (!TryApplyIncrementalVirtualWrapEdit(editDelta, out var firstInvalidLine))
             {
                 _perfIncrementalVirtualEditFallbackCount++;
+                Log.Debug("[PasswordBox] CommitEditorText: virtual wrap edit fallback, firstInvalidLine={FirstInvalidLine}", firstInvalidLine);
                 InvalidateLayoutCachesAfterInternalEdit();
                 InvalidateVirtualWrapCache();
             }
@@ -1036,10 +1079,12 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
         if (ShouldDeferTextSync(editDelta))
         {
+            Log.Debug("[PasswordBox] CommitEditorText: scheduling deferred text sync");
             SchedulePendingTextSync();
         }
         else
         {
+            Log.Debug("[PasswordBox] CommitEditorText: committing text sync now");
             CommitTextSyncNow();
             ClearPendingTextSync();
         }
@@ -1050,13 +1095,16 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void RaisePasswordChangedEvent()
     {
+        Log.Debug("[PasswordBox] RaisePasswordChangedEvent");
         RaiseRoutedEvent(PasswordChangedEvent, new RoutedSimpleEventArgs(PasswordChangedEvent));
     }
 
     private bool InsertTextIntoEditor(string text)
     {
+        Log.Debug("[PasswordBox] InsertTextIntoEditor entry text length={Length}", text?.Length ?? 0);
         if (string.IsNullOrEmpty(text))
         {
+            Log.Debug("[PasswordBox] InsertTextIntoEditor: early exit empty text");
             return false;
         }
 
@@ -1064,18 +1112,22 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
         if (MaxLength <= 0)
         {
-            return _editor.InsertText(text);
+            var result = _editor.InsertText(text);
+            Log.Debug("[PasswordBox] InsertTextIntoEditor: no MaxLength, result={Result}", result);
+            return result;
         }
 
         var selection = _editor.Selection;
         var remaining = MaxLength - (_editor.Length - selection.Length);
         if (remaining <= 0)
         {
+            Log.Debug("[PasswordBox] InsertTextIntoEditor: at MaxLength, remaining={Remaining}", remaining);
             return false;
         }
 
         if (text.Length > remaining)
         {
+            Log.Debug("[PasswordBox] InsertTextIntoEditor: truncating text from {OriginalLength} to {Remaining}", text.Length, remaining);
             text = text[..remaining];
         }
 
@@ -1098,6 +1150,8 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
     private LayoutResult BuildViewportLayout(float contentWidth, float viewportHeight)
     {
         _perfViewportLayoutBuildCount++;
+        Log.Debug("[PasswordBox] BuildViewportLayout contentWidth={ContentWidth}, viewportHeight={ViewportHeight}",
+            contentWidth, viewportHeight);
         if (CanUseVirtualWrappedLayout(contentWidth))
         {
             return BuildVirtualWrappedLayout(contentWidth, viewportHeight);
@@ -1111,12 +1165,14 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         // Virtual wrap currently produces incorrect line realization/extent in
         // resize scenarios (e.g. wrapped lines not reflowing as width changes).
         // Fall back to the full wrapping path for correctness.
+        Log.Debug("[PasswordBox] CanUseVirtualWrappedLayout: returning false (disabled)");
         return false;
     }
 
     private TextViewportState BuildTextViewportState()
     {
         var timingStartTicks = Stopwatch.GetTimestamp();
+        Log.Debug("[PasswordBox] BuildTextViewportState entry");
         var innerRect = GetInnerContentRect();
         if (_hasViewportLayoutCache &&
             _viewportLayoutCacheTextVersion == _textVersion &&
@@ -1126,6 +1182,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         {
             var cachedState = ComposeViewportState(_viewportLayoutCache);
             RecordViewportStateTiming(Stopwatch.GetTimestamp() - timingStartTicks, cacheHit: true);
+            Log.Debug("[PasswordBox] BuildTextViewportState: cache hit");
             return cachedState;
         }
 
@@ -1147,6 +1204,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
                 CacheViewportLayoutState(finalized, innerRect);
                 var resolved = ComposeViewportState(finalized);
                 RecordViewportStateTiming(Stopwatch.GetTimestamp() - timingStartTicks, cacheHit: false);
+                Log.Debug("[PasswordBox] BuildTextViewportState: converged on iteration {Iteration}", i);
                 return resolved;
             }
 
@@ -1164,6 +1222,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         CacheViewportLayoutState(fallback, innerRect);
         var fallbackState = ComposeViewportState(fallback);
         RecordViewportStateTiming(Stopwatch.GetTimestamp() - timingStartTicks, cacheHit: false);
+        Log.Debug("[PasswordBox] BuildTextViewportState: fallback after 3 iterations");
         return fallbackState;
     }
 
@@ -1263,8 +1322,10 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private int GetTextIndexFromPoint(Vector2 point)
     {
+        Log.Debug("[PasswordBox] GetTextIndexFromPoint entry point={Point}", point);
         if (_editor.Length == 0)
         {
+            Log.Debug("[PasswordBox] GetTextIndexFromPoint: early exit empty editor");
             return 0;
         }
 
@@ -1272,6 +1333,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         var lineCount = GetLineCount(view.Layout);
         if (lineCount == 0)
         {
+            Log.Debug("[PasswordBox] GetTextIndexFromPoint: early exit no lines");
             return 0;
         }
 
@@ -1282,7 +1344,10 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         var line = GetLine(view.Layout, lineIndex);
         var localX = MathF.Max(0f, point.X - view.ViewportRect.X + _horizontalOffset);
         var column = FindColumnFromX(view.Layout, lineIndex, localX);
-        return line.StartIndex + column;
+        var result = line.StartIndex + column;
+        Log.Debug("[PasswordBox] GetTextIndexFromPoint exit result={Result}, lineIndex={LineIndex}, column={Column}",
+            result, lineIndex, column);
+        return result;
     }
 
     private float MeasureCharacterWidth(char ch)
@@ -1447,7 +1512,6 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         }
     }
 
-
     private void HandleScrollBarDrag(Vector2 pointer, TextViewportState view)
     {
         if (_isDraggingVerticalThumb)
@@ -1497,11 +1561,13 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         var travel = MathF.Max(1f, trackLength - thumbLength);
         var thumbStart = Math.Clamp(pointerAxis - trackStart - dragOffset, 0f, travel);
         var normalized = thumbStart / travel;
+
         return normalized * maxOffset;
     }
 
     private void EndScrollBarDrag()
     {
+        Log.Debug("[PasswordBox] EndScrollBarDrag");
         _isDraggingVerticalThumb = false;
         _isDraggingHorizontalThumb = false;
         _verticalThumbDragOffset = 0f;
@@ -1555,6 +1621,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public override void InvalidateVisual()
     {
+        Log.Debug("[PasswordBox] InvalidateVisual entry _preserveRenderDirtyBoundsHint={Preserve}", _preserveRenderDirtyBoundsHint);
         if (!_preserveRenderDirtyBoundsHint)
         {
             _hasPendingRenderDirtyBoundsHint = false;
@@ -1565,6 +1632,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void ResetCaretBlink()
     {
+        Log.Debug("[PasswordBox] ResetCaretBlink");
         _caretBlinkSeconds = 0f;
         _isCaretVisible = true;
         InvalidateCaretVisualRegion();
@@ -1572,11 +1640,13 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void ScheduleEnsureCaretVisible()
     {
+        Log.Debug("[PasswordBox] ScheduleEnsureCaretVisible");
         _hasPendingEnsureCaretVisible = true;
     }
 
     private void InvalidateVisibleTextBatchCache()
     {
+        Log.Debug("[PasswordBox] InvalidateVisibleTextBatchCache");
         _hasVisibleTextBatchCache = false;
         _visibleTextBatchCacheTextVersion = -1;
         _visibleTextBatchCacheFirstLine = -1;
@@ -1602,6 +1672,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void InvalidateLayoutCache()
     {
+        Log.Debug("[PasswordBox] InvalidateLayoutCache");
         ResetCaretLineHint();
         InvalidateVisibleTextBatchCache();
         InvalidateLayoutCachesAfterInternalEdit();
@@ -1610,6 +1681,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void InvalidateLayoutCachesAfterInternalEdit()
     {
+        Log.Debug("[PasswordBox] InvalidateLayoutCachesAfterInternalEdit");
         _hasLayoutCache = false;
         _layoutCacheTextVersion = -1;
         _layoutCacheWidth = float.NaN;
@@ -1622,12 +1694,14 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void InvalidateViewportLayoutCache()
     {
+        Log.Debug("[PasswordBox] InvalidateViewportLayoutCache");
         _hasViewportLayoutCache = false;
         _viewportLayoutCacheTextVersion = -1;
     }
 
     private void InvalidateNonVirtualLayoutCache()
     {
+        Log.Debug("[PasswordBox] InvalidateNonVirtualLayoutCache");
         _hasLayoutCache = false;
         _layoutCacheTextVersion = -1;
         _layoutCacheWidth = float.NaN;
@@ -1636,6 +1710,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void InvalidateLineCachesFromIndex(int firstLine)
     {
+        Log.Debug("[PasswordBox] InvalidateLineCachesFromIndex firstLine={FirstLine}", firstLine);
         if (firstLine <= 0)
         {
             _linePrefixWidthCache.Clear();
@@ -1677,6 +1752,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void InvalidateVirtualWrapCache()
     {
+        Log.Debug("[PasswordBox] InvalidateVirtualWrapCache");
         ResetCaretLineHint();
         InvalidateVisibleTextBatchCache();
         _hasVirtualWrapCache = false;
@@ -1695,8 +1771,10 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void InvalidateCaretVisualRegion()
     {
+        Log.Debug("[PasswordBox] InvalidateCaretVisualRegion entry");
         if (!TryGetCaretRenderRect(requireVisibleCaret: false, out var caretRect))
         {
+            Log.Debug("[PasswordBox] InvalidateCaretVisualRegion: TryGetCaretRenderRect failed, invalidating visual");
             InvalidateVisual();
             return;
         }
@@ -1704,6 +1782,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         var expanded = ExpandRect(caretRect, 2f);
         if (expanded.Width <= 0f || expanded.Height <= 0f)
         {
+            Log.Debug("[PasswordBox] InvalidateCaretVisualRegion: expanded rect invalid, invalidating visual");
             InvalidateVisual();
             return;
         }
@@ -1868,6 +1947,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void SchedulePendingTextSync()
     {
+        Log.Debug("[PasswordBox] SchedulePendingTextSync");
         _hasPendingTextSync = true;
         _pendingTextSyncSeconds = 0f;
         _pendingTextSnapshot = null;
@@ -1876,6 +1956,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void ClearPendingTextSync()
     {
+        Log.Debug("[PasswordBox] ClearPendingTextSync");
         _hasPendingTextSync = false;
         _pendingTextSyncSeconds = 0f;
         _pendingTextSnapshot = null;
@@ -1888,6 +1969,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             return;
         }
 
+        Log.Debug("[PasswordBox] CommitPendingTextSync");
         _perfDeferredSyncFlushCount++;
         CommitTextSyncNow();
         ClearPendingTextSync();
@@ -1950,11 +2032,14 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             return;
         }
 
+        Log.Information("[PasswordBox] CoerceTextToMaxLength: truncating password from {OldLength} to {MaxLength}",
+            Password.Length, MaxLength);
         Password = Password[..MaxLength];
     }
 
     private static Style BuildDefaultPasswordBoxStyle()
     {
+        Log.Debug("[PasswordBox] BuildDefaultPasswordBoxStyle");
         var style = new Style(typeof(PasswordBox));
 
         var hoverTrigger = new Trigger(IsMouseOverProperty, true);
@@ -1980,8 +2065,11 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private bool MoveCaretVertical(int deltaLines, bool extendSelection)
     {
+        Log.Debug("[PasswordBox] MoveCaretVertical deltaLines={DeltaLines}, extendSelection={ExtendSelection}",
+            deltaLines, extendSelection);
         if (deltaLines == 0)
         {
+            Log.Debug("[PasswordBox] MoveCaretVertical: early exit deltaLines=0");
             return false;
         }
 
@@ -1989,6 +2077,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         var totalLineCount = GetLineCount(view.Layout);
         if (totalLineCount == 0)
         {
+            Log.Debug("[PasswordBox] MoveCaretVertical: early exit no lines");
             return false;
         }
 
@@ -2000,6 +2089,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
         var targetLineIndex = Math.Clamp(currentLineIndex + deltaLines, 0, totalLineCount - 1);
         if (targetLineIndex == currentLineIndex)
         {
+            Log.Debug("[PasswordBox] MoveCaretVertical: early exit same line");
             return false;
         }
 
@@ -2019,6 +2109,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void EnsureCaretVisible()
     {
+        Log.Debug("[PasswordBox] EnsureCaretVisible entry");
         _hasPendingEnsureCaretVisible = false;
         var ensureCaretStartTicks = Stopwatch.GetTimestamp();
         long viewportTicks = 0L;
@@ -2036,6 +2127,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             _verticalOffset = 0f;
             var totalTicksEarly = Stopwatch.GetTimestamp() - ensureCaretStartTicks;
             RecordEnsureCaretTiming(totalTicksEarly, viewportTicks, lineLookupTicks, widthTicks, offsetAdjustTicks, usedFastPath: false);
+            Log.Debug("[PasswordBox] EnsureCaretVisible: early exit no lines");
             return;
         }
 
@@ -2127,6 +2219,8 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private LayoutResult BuildVirtualWrappedLayout(float contentWidth, float viewportHeight)
     {
+        Log.Debug("[PasswordBox] BuildVirtualWrappedLayout contentWidth={ContentWidth}, viewportHeight={ViewportHeight}",
+            contentWidth, viewportHeight);
         EnsureVirtualWrapCache(contentWidth);
 
         var lineHeight = MathF.Max(1f, GetLineHeight());
@@ -2157,6 +2251,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void EnsureVirtualWrapCache(float contentWidth)
     {
+        Log.Debug("[PasswordBox] EnsureVirtualWrapCache contentWidth={ContentWidth}", contentWidth);
         var currentTypography = UiTextRenderer.ResolveTypography(this, FontSize);
         if (_hasVirtualWrapCache &&
             _virtualWrapCacheTextVersion == _textVersion &&
@@ -2376,6 +2471,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private void RemoveVirtualWrappedCachesFromLine(int firstLine)
     {
+        Log.Debug("[PasswordBox] RemoveVirtualWrappedCachesFromLine firstLine={FirstLine}", firstLine);
         var removeLineKeys = new List<int>();
         foreach (var key in _virtualWrapLineCache.Keys)
         {
@@ -2520,6 +2616,8 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
     private void EnsureVirtualWrappedLineRange(int startLine, int endLine)
     {
         _perfVirtualRangeBuildCount++;
+        Log.Debug("[PasswordBox] EnsureVirtualWrappedLineRange startLine={StartLine}, endLine={EndLine}",
+            startLine, endLine);
         if (startLine < 0)
         {
             startLine = 0;
@@ -2884,6 +2982,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private LayoutResult BuildLayoutLines(float contentWidth)
     {
+        Log.Debug("[PasswordBox] BuildLayoutLines contentWidth={ContentWidth}", contentWidth);
         var widthMatches = _layoutCacheWrapping == TextWrapping.NoWrap ||
                            MathF.Abs(_layoutCacheWidth - contentWidth) < 0.01f;
         if (_hasLayoutCache &&
@@ -2893,6 +2992,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
             widthMatches)
         {
             _perfLayoutCacheHitCount++;
+            Log.Debug("[PasswordBox] BuildLayoutLines: cache hit");
             return _layoutCache;
         }
 
@@ -3425,6 +3525,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     private sealed class VirtualWrapTextSnapshot
     {
+        private static readonly Serilog.ILogger Log = Logger.GetFor<VirtualWrapTextSnapshot>();
         private readonly List<Segment> _segments = [];
         private int _length;
         private int _cursorSegmentIndex;
@@ -3435,6 +3536,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
         public void Clear()
         {
+            Log.Debug("[PasswordBox.VirtualWrapTextSnapshot] Clear");
             _segments.Clear();
             _length = 0;
             _hasCursor = false;
@@ -3444,6 +3546,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
         public void SetText(string text)
         {
+            Log.Debug("[PasswordBox.VirtualWrapTextSnapshot] SetText length={Length}", text?.Length ?? 0);
             Clear();
             if (string.IsNullOrEmpty(text))
             {
@@ -3456,6 +3559,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
         public bool TryApplyDelta(TextEditDelta editDelta)
         {
+            Log.Debug("[PasswordBox.VirtualWrapTextSnapshot] TryApplyDelta editDelta.IsValid={IsValid}", editDelta.IsValid);
             if (!editDelta.IsValid)
             {
                 return false;
@@ -3762,6 +3866,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public void SetMouseOverFromInput(bool isMouseOver)
     {
+        Log.Debug("[PasswordBox] SetMouseOverFromInput isMouseOver={IsMouseOver}, current={Current}", isMouseOver, IsMouseOver);
         if (IsMouseOver == isMouseOver)
         {
             return;
@@ -3772,6 +3877,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public void SetFocusedFromInput(bool isFocused)
     {
+        Log.Debug("[PasswordBox] SetFocusedFromInput isFocused={IsFocused}, current={Current}", isFocused, IsFocused);
         if (IsFocused == isFocused)
         {
             return;
@@ -3791,8 +3897,11 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public bool HandleTextInputFromInput(char character)
     {
+        Log.Debug("[PasswordBox] HandleTextInputFromInput character={Character}", (int)character);
         if (!IsEnabled || !IsFocused || IsReadOnly)
         {
+            Log.Debug("[PasswordBox] HandleTextInputFromInput: early exit IsEnabled={IsEnabled}, IsFocused={IsFocused}, IsReadOnly={IsReadOnly}",
+                IsEnabled, IsFocused, IsReadOnly);
             return false;
         }
 
@@ -3817,8 +3926,11 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public bool HandleKeyDownFromInput(Keys key, ModifierKeys modifiers)
     {
+        Log.Debug("[PasswordBox] HandleKeyDownFromInput key={Key}, modifiers={Modifiers}", key, modifiers);
         if (!IsEnabled || !IsFocused)
         {
+            Log.Debug("[PasswordBox] HandleKeyDownFromInput: early exit IsEnabled={IsEnabled}, IsFocused={IsFocused}",
+                IsEnabled, IsFocused);
             return false;
         }
 
@@ -3956,6 +4068,8 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public bool HandlePointerDownFromInput(Vector2 pointerPosition, bool extendSelection)
     {
+        Log.Debug("[PasswordBox] HandlePointerDownFromInput pointerPosition={PointerPosition}, extendSelection={ExtendSelection}",
+            pointerPosition, extendSelection);
         if (!IsEnabled)
         {
             return false;
@@ -3974,6 +4088,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public bool HandlePointerMoveFromInput(Vector2 pointerPosition)
     {
+        Log.Debug("[PasswordBox] HandlePointerMoveFromInput pointerPosition={PointerPosition}", pointerPosition);
         if (!IsEnabled || !IsFocused || !_isSelectingWithPointer)
         {
             return false;
@@ -3991,6 +4106,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public bool HandlePointerUpFromInput()
     {
+        Log.Debug("[PasswordBox] HandlePointerUpFromInput");
         if (!_isSelectingWithPointer)
         {
             return false;
@@ -4002,6 +4118,7 @@ public class PasswordBox : Control, IRenderDirtyBoundsHintProvider, ITextInputCo
 
     public bool HandleMouseWheelFromInput(int delta)
     {
+        Log.Debug("[PasswordBox] HandleMouseWheelFromInput delta={Delta}", delta);
         if (!IsEnabled || delta == 0)
         {
             return false;
@@ -4100,9 +4217,3 @@ public readonly record struct PasswordBoxPerformanceSnapshot(
     double AverageEnsureCaretMilliseconds,
     double MaxEnsureCaretMilliseconds,
     TextEditingBufferMetrics BufferMetrics);
-
-
-
-
-
-

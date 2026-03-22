@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 public sealed class Binding : BindingBase
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<Binding>();
     public string Path { get; set; } = string.Empty;
 
     public object? Source { get; set; }

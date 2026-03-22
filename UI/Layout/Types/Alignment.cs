@@ -1,3 +1,6 @@
+using System;
+using InkkSlinger.Logging;
+
 namespace InkkSlinger;
 
 public enum HorizontalAlignment

@@ -2,19 +2,28 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 public abstract class Effect : Freezable
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<Effect>();
+
     public new Effect Clone()
     {
-        return (Effect)base.Clone();
+        Log.Debug("[Effects] Effect.Clone entry");
+        var result = (Effect)base.Clone();
+        Log.Debug("[Effects] Effect.Clone returning result={ResultType}", result.GetType().Name);
+        return result;
     }
 
     public new Effect CloneCurrentValue()
     {
-        return (Effect)base.CloneCurrentValue();
+        Log.Debug("[Effects] Effect.CloneCurrentValue entry");
+        var result = (Effect)base.CloneCurrentValue();
+        Log.Debug("[Effects] Effect.CloneCurrentValue returning result={ResultType}", result.GetType().Name);
+        return result;
     }
 
     internal abstract void Render(UIElement element, SpriteBatch spriteBatch, float elementOpacity);
@@ -24,6 +33,7 @@ public abstract class Effect : Freezable
 
 public sealed class DropShadowEffect : Effect
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<Effect>();
     private static readonly Dictionary<ShadowTextureCacheKey, Texture2D> ShadowTextures = new();
 
     private Color _color = Color.Black;
@@ -37,13 +47,16 @@ public sealed class DropShadowEffect : Effect
         set
         {
             WritePreamble();
+            Log.Debug("[Effects] DropShadowEffect.Color setter entered with value={Value}", value);
             if (_color == value)
             {
+                Log.Debug("[Effects] DropShadowEffect.Color early return - value unchanged");
                 return;
             }
 
             _color = value;
             WritePostscript();
+            Log.Debug("[Effects] DropShadowEffect.Color set to {Color}", _color);
         }
     }
 
@@ -53,13 +66,16 @@ public sealed class DropShadowEffect : Effect
         set
         {
             WritePreamble();
+            Log.Debug("[Effects] DropShadowEffect.ShadowDepth setter entered with value={Value}", value);
             if (MathF.Abs(_shadowDepth - value) <= 0.0001f)
             {
+                Log.Debug("[Effects] DropShadowEffect.ShadowDepth early return - value unchanged (diff={Diff})", MathF.Abs(_shadowDepth - value));
                 return;
             }
 
             _shadowDepth = value;
             WritePostscript();
+            Log.Debug("[Effects] DropShadowEffect.ShadowDepth set to {ShadowDepth}", _shadowDepth);
         }
     }
 
@@ -69,14 +85,21 @@ public sealed class DropShadowEffect : Effect
         set
         {
             WritePreamble();
+            Log.Debug("[Effects] DropShadowEffect.BlurRadius setter entered with value={Value}", value);
             var clamped = value < 0f ? 0f : value;
+            if (clamped < 0f)
+            {
+                Log.Warning("[Effects] DropShadowEffect.BlurRadius clamped from {OriginalValue} to {ClampedValue}", value, clamped);
+            }
             if (MathF.Abs(_blurRadius - clamped) <= 0.0001f)
             {
+                Log.Debug("[Effects] DropShadowEffect.BlurRadius early return - value unchanged");
                 return;
             }
 
             _blurRadius = clamped;
             WritePostscript();
+            Log.Debug("[Effects] DropShadowEffect.BlurRadius set to {BlurRadius}", _blurRadius);
         }
     }
 
@@ -86,42 +109,58 @@ public sealed class DropShadowEffect : Effect
         set
         {
             WritePreamble();
+            Log.Debug("[Effects] DropShadowEffect.Opacity setter entered with value={Value}", value);
             var clamped = Math.Clamp(value, 0f, 1f);
+            if (clamped != value)
+            {
+                Log.Warning("[Effects] DropShadowEffect.Opacity clamped from {OriginalValue} to {ClampedValue}", value, clamped);
+            }
             if (MathF.Abs(_opacity - clamped) <= 0.0001f)
             {
+                Log.Debug("[Effects] DropShadowEffect.Opacity early return - value unchanged");
                 return;
             }
 
             _opacity = clamped;
             WritePostscript();
+            Log.Debug("[Effects] DropShadowEffect.Opacity set to {Opacity}", _opacity);
         }
     }
 
     protected override Freezable CreateInstanceCore()
     {
-        return new DropShadowEffect();
+        Log.Debug("[Effects] DropShadowEffect.CreateInstanceCore entry");
+        var result = new DropShadowEffect();
+        Log.Information("[Effects] DropShadowEffect.CreateInstanceCore returning new DropShadowEffect instance");
+        return result;
     }
 
     protected override void CloneCore(Freezable source)
     {
+        Log.Debug("[Effects] DropShadowEffect.CloneCore entry with source={SourceType}", source.GetType().Name);
         var typedSource = (DropShadowEffect)source;
         _color = typedSource._color;
         _shadowDepth = typedSource._shadowDepth;
         _blurRadius = typedSource._blurRadius;
         _opacity = typedSource._opacity;
+        Log.Debug("[Effects] DropShadowEffect.CloneCore completed - color={Color}, shadowDepth={ShadowDepth}, blurRadius={BlurRadius}, opacity={Opacity}",
+            _color, _shadowDepth, _blurRadius, _opacity);
     }
 
     internal override void Render(UIElement element, SpriteBatch spriteBatch, float elementOpacity)
     {
+        Log.Debug("[Effects] DropShadowEffect.Render entry - element={ElementType}, elementOpacity={ElementOpacity}", element.GetType().Name, elementOpacity);
         var slot = element.LayoutSlot;
         if (slot.Width <= 0f || slot.Height <= 0f)
         {
+            Log.Debug("[Effects] DropShadowEffect.Render early return - slot has zero dimensions (width={Width}, height={Height})", slot.Width, slot.Height);
             return;
         }
 
         var effectiveOpacity = Opacity * elementOpacity;
         if (effectiveOpacity <= 0f || Color.A == 0)
         {
+            Log.Debug("[Effects] DropShadowEffect.Render early return - effectiveOpacity={EffectiveOpacity}, colorA={ColorA}", effectiveOpacity, Color.A);
             return;
         }
 
@@ -129,11 +168,13 @@ public sealed class DropShadowEffect : Effect
         var blur = BlurRadius;
         if (blur <= 0.001f)
         {
+            Log.Debug("[Effects] DropShadowEffect.Render drawing solid shadow - blur={Blur}", blur);
             UiDrawing.DrawFilledRect(spriteBatch, shadowRect, Color, effectiveOpacity);
             return;
         }
 
         var blurSize = Math.Clamp((int)MathF.Ceiling(MathF.Min(blur, 32f)), 1, 32);
+        Log.Debug("[Effects] DropShadowEffect.Render drawing blurred shadow - blur={Blur}, blurSize={BlurSize}", blur, blurSize);
         var transformedShadowRect = UiDrawing.TransformRectBounds(spriteBatch, shadowRect);
         var transformedExpandedRect = UiDrawing.TransformRectBounds(
             spriteBatch,
@@ -149,15 +190,18 @@ public sealed class DropShadowEffect : Effect
 
     internal override LayoutRect GetRenderBounds(UIElement element)
     {
+        Log.Debug("[Effects] DropShadowEffect.GetRenderBounds entry - element={ElementType}", element.GetType().Name);
         var slot = element.LayoutSlot;
         if (slot.Width <= 0f || slot.Height <= 0f)
         {
+            Log.Debug("[Effects] DropShadowEffect.GetRenderBounds returning slot (zero dimensions) - width={Width}, height={Height}", slot.Width, slot.Height);
             return slot;
         }
 
         var effectiveOpacity = Opacity * element.Opacity;
         if (effectiveOpacity <= 0f || Color.A == 0)
         {
+            Log.Debug("[Effects] DropShadowEffect.GetRenderBounds returning slot (transparent) - effectiveOpacity={EffectiveOpacity}, colorA={ColorA}", effectiveOpacity, Color.A);
             return slot;
         }
 
@@ -165,7 +209,9 @@ public sealed class DropShadowEffect : Effect
         var blur = BlurRadius;
         if (blur <= 0.001f)
         {
-            return Union(slot, shadowRect);
+            var result = Union(slot, shadowRect);
+            Log.Debug("[Effects] DropShadowEffect.GetRenderBounds returning union (solid shadow) - blur={Blur}", blur);
+            return result;
         }
 
         var expandedShadow = new LayoutRect(
@@ -173,7 +219,9 @@ public sealed class DropShadowEffect : Effect
             shadowRect.Y - blur,
             shadowRect.Width + (blur * 2f),
             shadowRect.Height + (blur * 2f));
-        return Union(slot, expandedShadow);
+        var result2 = Union(slot, expandedShadow);
+        Log.Debug("[Effects] DropShadowEffect.GetRenderBounds returning union (blurred shadow) - blur={Blur}", blur);
+        return result2;
     }
 
     private static void DrawBlurSlices(
@@ -183,6 +231,7 @@ public sealed class DropShadowEffect : Effect
         Color color,
         float opacity)
     {
+        Log.Debug("[Effects] DrawBlurSlices entry - blurSize={BlurSize}, opacity={Opacity}", blurSize, opacity);
         var graphicsDevice = spriteBatch.GraphicsDevice;
         UiDrawing.DrawTexturePixels(spriteBatch, GetShadowTexture(graphicsDevice, blurSize, ShadowTextureKind.TopEdge), rasterLayout.Top, color: color, opacity: opacity);
         UiDrawing.DrawTexturePixels(spriteBatch, GetShadowTexture(graphicsDevice, blurSize, ShadowTextureKind.BottomEdge), rasterLayout.Bottom, color: color, opacity: opacity);
@@ -192,10 +241,13 @@ public sealed class DropShadowEffect : Effect
         UiDrawing.DrawTexturePixels(spriteBatch, GetShadowTexture(graphicsDevice, blurSize, ShadowTextureKind.TopRightCorner), rasterLayout.TopRight, color: color, opacity: opacity);
         UiDrawing.DrawTexturePixels(spriteBatch, GetShadowTexture(graphicsDevice, blurSize, ShadowTextureKind.BottomLeftCorner), rasterLayout.BottomLeft, color: color, opacity: opacity);
         UiDrawing.DrawTexturePixels(spriteBatch, GetShadowTexture(graphicsDevice, blurSize, ShadowTextureKind.BottomRightCorner), rasterLayout.BottomRight, color: color, opacity: opacity);
+        Log.Debug("[Effects] DrawBlurSlices completed - drew 8 shadow slices");
     }
 
     private static ShadowRasterLayout RasterizeShadowLayout(LayoutRect transformedShadowRect, LayoutRect transformedExpandedRect)
     {
+        Log.Debug("[Effects] RasterizeShadowLayout entry - shadowRect={ShadowRect}, expandedRect={ExpandedRect}",
+            transformedShadowRect, transformedExpandedRect);
         var outerLeft = (int)MathF.Floor(transformedExpandedRect.X);
         var outerTop = (int)MathF.Floor(transformedExpandedRect.Y);
         var outerRight = (int)MathF.Ceiling(transformedExpandedRect.X + transformedExpandedRect.Width);
@@ -206,7 +258,7 @@ public sealed class DropShadowEffect : Effect
         var innerRight = Math.Clamp((int)MathF.Round(transformedShadowRect.X + transformedShadowRect.Width), innerLeft, outerRight);
         var innerBottom = Math.Clamp((int)MathF.Round(transformedShadowRect.Y + transformedShadowRect.Height), innerTop, outerBottom);
 
-        return new ShadowRasterLayout(
+        var result = new ShadowRasterLayout(
             new Rectangle(innerLeft, innerTop, Math.Max(0, innerRight - innerLeft), Math.Max(0, innerBottom - innerTop)),
             new Rectangle(innerLeft, outerTop, Math.Max(0, innerRight - innerLeft), Math.Max(0, innerTop - outerTop)),
             new Rectangle(innerLeft, innerBottom, Math.Max(0, innerRight - innerLeft), Math.Max(0, outerBottom - innerBottom)),
@@ -216,34 +268,68 @@ public sealed class DropShadowEffect : Effect
             new Rectangle(innerRight, outerTop, Math.Max(0, outerRight - innerRight), Math.Max(0, innerTop - outerTop)),
             new Rectangle(outerLeft, innerBottom, Math.Max(0, innerLeft - outerLeft), Math.Max(0, outerBottom - innerBottom)),
             new Rectangle(innerRight, innerBottom, Math.Max(0, outerRight - innerRight), Math.Max(0, outerBottom - innerBottom)));
+        Log.Debug("[Effects] RasterizeShadowLayout returning layout with center={Center}", result.Center);
+        return result;
     }
 
     private static Texture2D GetShadowTexture(GraphicsDevice graphicsDevice, int blurSize, ShadowTextureKind kind)
     {
+        Log.Debug("[Effects] GetShadowTexture entry - blurSize={BlurSize}, kind={Kind}", blurSize, kind);
         var key = new ShadowTextureCacheKey(graphicsDevice, blurSize, kind);
         if (ShadowTextures.TryGetValue(key, out var cached))
         {
+            Log.Debug("[Effects] GetShadowTexture cache hit for key={Key}", key);
             return cached;
         }
+        Log.Debug("[Effects] GetShadowTexture cache miss - creating new texture");
 
-        var texture = kind switch
+        Texture2D texture;
+        switch (kind)
         {
-            ShadowTextureKind.TopEdge => CreateVerticalGradientTexture(graphicsDevice, blurSize, nearOpaqueAtEnd: true),
-            ShadowTextureKind.BottomEdge => CreateVerticalGradientTexture(graphicsDevice, blurSize, nearOpaqueAtEnd: false),
-            ShadowTextureKind.LeftEdge => CreateHorizontalGradientTexture(graphicsDevice, blurSize, nearOpaqueAtEnd: true),
-            ShadowTextureKind.RightEdge => CreateHorizontalGradientTexture(graphicsDevice, blurSize, nearOpaqueAtEnd: false),
-            ShadowTextureKind.TopLeftCorner => CreateCornerGradientTexture(graphicsDevice, blurSize, nearRectXAtEnd: true, nearRectYAtEnd: true),
-            ShadowTextureKind.TopRightCorner => CreateCornerGradientTexture(graphicsDevice, blurSize, nearRectXAtEnd: false, nearRectYAtEnd: true),
-            ShadowTextureKind.BottomLeftCorner => CreateCornerGradientTexture(graphicsDevice, blurSize, nearRectXAtEnd: true, nearRectYAtEnd: false),
-            ShadowTextureKind.BottomRightCorner => CreateCornerGradientTexture(graphicsDevice, blurSize, nearRectXAtEnd: false, nearRectYAtEnd: false),
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
-        };
+            case ShadowTextureKind.TopEdge:
+                texture = CreateVerticalGradientTexture(graphicsDevice, blurSize, nearOpaqueAtEnd: true);
+                Log.Debug("[Effects] GetShadowTexture created TopEdge texture");
+                break;
+            case ShadowTextureKind.BottomEdge:
+                texture = CreateVerticalGradientTexture(graphicsDevice, blurSize, nearOpaqueAtEnd: false);
+                Log.Debug("[Effects] GetShadowTexture created BottomEdge texture");
+                break;
+            case ShadowTextureKind.LeftEdge:
+                texture = CreateHorizontalGradientTexture(graphicsDevice, blurSize, nearOpaqueAtEnd: true);
+                Log.Debug("[Effects] GetShadowTexture created LeftEdge texture");
+                break;
+            case ShadowTextureKind.RightEdge:
+                texture = CreateHorizontalGradientTexture(graphicsDevice, blurSize, nearOpaqueAtEnd: false);
+                Log.Debug("[Effects] GetShadowTexture created RightEdge texture");
+                break;
+            case ShadowTextureKind.TopLeftCorner:
+                texture = CreateCornerGradientTexture(graphicsDevice, blurSize, nearRectXAtEnd: true, nearRectYAtEnd: true);
+                Log.Debug("[Effects] GetShadowTexture created TopLeftCorner texture");
+                break;
+            case ShadowTextureKind.TopRightCorner:
+                texture = CreateCornerGradientTexture(graphicsDevice, blurSize, nearRectXAtEnd: false, nearRectYAtEnd: true);
+                Log.Debug("[Effects] GetShadowTexture created TopRightCorner texture");
+                break;
+            case ShadowTextureKind.BottomLeftCorner:
+                texture = CreateCornerGradientTexture(graphicsDevice, blurSize, nearRectXAtEnd: true, nearRectYAtEnd: false);
+                Log.Debug("[Effects] GetShadowTexture created BottomLeftCorner texture");
+                break;
+            case ShadowTextureKind.BottomRightCorner:
+                texture = CreateCornerGradientTexture(graphicsDevice, blurSize, nearRectXAtEnd: false, nearRectYAtEnd: false);
+                Log.Debug("[Effects] GetShadowTexture created BottomRightCorner texture");
+                break;
+            default:
+                Log.Error("[Effects] GetShadowTexture unsupported kind={Kind}", kind);
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
         ShadowTextures[key] = texture;
+        Log.Information("[Effects] GetShadowTexture cached new texture for key={Key}, cache size={CacheSize}", key, ShadowTextures.Count);
         return texture;
     }
 
     private static Texture2D CreateVerticalGradientTexture(GraphicsDevice graphicsDevice, int blurSize, bool nearOpaqueAtEnd)
     {
+        Log.Debug("[Effects] CreateVerticalGradientTexture entry - blurSize={BlurSize}, nearOpaqueAtEnd={NearOpaqueAtEnd}", blurSize, nearOpaqueAtEnd);
         var texture = new Texture2D(graphicsDevice, 1, blurSize);
         var pixels = new Color[blurSize];
         for (var y = 0; y < blurSize; y++)
@@ -253,11 +339,13 @@ public sealed class DropShadowEffect : Effect
         }
 
         texture.SetData(pixels);
+        Log.Debug("[Effects] CreateVerticalGradientTexture completed - created {Width}x{Height} texture", 1, blurSize);
         return texture;
     }
 
     private static Texture2D CreateHorizontalGradientTexture(GraphicsDevice graphicsDevice, int blurSize, bool nearOpaqueAtEnd)
     {
+        Log.Debug("[Effects] CreateHorizontalGradientTexture entry - blurSize={BlurSize}, nearOpaqueAtEnd={NearOpaqueAtEnd}", blurSize, nearOpaqueAtEnd);
         var texture = new Texture2D(graphicsDevice, blurSize, 1);
         var pixels = new Color[blurSize];
         for (var x = 0; x < blurSize; x++)
@@ -267,6 +355,7 @@ public sealed class DropShadowEffect : Effect
         }
 
         texture.SetData(pixels);
+        Log.Debug("[Effects] CreateHorizontalGradientTexture completed - created {Width}x{Height} texture", blurSize, 1);
         return texture;
     }
 
@@ -276,6 +365,8 @@ public sealed class DropShadowEffect : Effect
         bool nearRectXAtEnd,
         bool nearRectYAtEnd)
     {
+        Log.Debug("[Effects] CreateCornerGradientTexture entry - blurSize={BlurSize}, nearRectXAtEnd={NearRectXAtEnd}, nearRectYAtEnd={NearRectYAtEnd}",
+            blurSize, nearRectXAtEnd, nearRectYAtEnd);
         var texture = new Texture2D(graphicsDevice, blurSize, blurSize);
         var pixels = new Color[blurSize * blurSize];
         for (var y = 0; y < blurSize; y++)
@@ -288,6 +379,7 @@ public sealed class DropShadowEffect : Effect
         }
 
         texture.SetData(pixels);
+        Log.Debug("[Effects] CreateCornerGradientTexture completed - created {Width}x{Height} texture", blurSize, blurSize);
         return texture;
     }
 

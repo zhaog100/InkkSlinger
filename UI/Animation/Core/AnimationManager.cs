@@ -4,11 +4,13 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 public sealed class AnimationManager
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<AnimationManager>();
     private static readonly AnimationManager Instance = new();
     private readonly List<StoryboardInstance> _storyboards = new();
     private readonly Dictionary<StoryboardControlKey, StoryboardInstance> _controllableByName = new();
@@ -27,38 +29,48 @@ public sealed class AnimationManager
 
     public void ResetForTests()
     {
+        Log.Debug("[AnimationManager] ResetForTests called");
         foreach (var state in _appliedLanes.Values)
         {
             try
             {
+                Log.Debug("[AnimationManager] Clearing applied lane state for key={LaneKey}", state.Sink.Key);
                 state.Sink.ClearValue(state.BaseValue);
             }
             catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException)
             {
+                Log.Warning("[AnimationManager] TargetInvocationException with InvalidOperationException inner during ResetForTests for key={LaneKey}", state.Sink.Key);
                 // Test reset must be best-effort even if a lane targeted a now-frozen CLR object.
             }
             catch (InvalidOperationException)
             {
+                Log.Warning("[AnimationManager] InvalidOperationException during ResetForTests for key={LaneKey}", state.Sink.Key);
                 // Test reset must be best-effort even if a lane targeted a now-frozen CLR object.
             }
         }
 
+        Log.Debug("[AnimationManager] Clearing collections: appliedLanes={AppliedLanesCount}, storyboards={StoryboardsCount}, controllableByName={ControllableCount}",
+            _appliedLanes.Count, _storyboards.Count, _controllableByName.Count);
         _appliedLanes.Clear();
         _preparedStoryboardMetadata = new ConditionalWeakTable<Storyboard, StoryboardInstance.PreparedStoryboardMetadata>();
         _storyboards.Clear();
         _controllableByName.Clear();
         _nextSequence = 0L;
         _currentTime = TimeSpan.Zero;
+        Log.Information("[AnimationManager] ResetForTests completed");
     }
 
     public void Update(GameTime gameTime)
     {
+        Log.Debug("[AnimationManager] Update called with gameTime={GameTime}", gameTime.TotalGameTime);
         _currentTime = gameTime.TotalGameTime;
         if (_storyboards.Count == 0 && _appliedLanes.Count == 0)
         {
+            Log.Debug("[AnimationManager] Update early return: no storyboards and no applied lanes");
             return;
         }
 
+        Log.Debug("[AnimationManager] Updating {StoryboardCount} storyboards", _storyboards.Count);
         foreach (var instance in _storyboards)
         {
             instance.Update(_currentTime);
@@ -76,6 +88,8 @@ public sealed class AnimationManager
         bool isControllable,
         HandoffBehavior handoff)
     {
+        Log.Information("[AnimationManager] BeginStoryboard: storyboard={StoryboardId}, containingObject={ContainingObject}, controlName={ControlName}, isControllable={IsControllable}, handoff={Handoff}",
+            storyboard.GetHashCode(), containingObject.GetHashCode(), controlName, isControllable, handoff);
         var instance = new StoryboardInstance(
             this,
             storyboard,
@@ -87,20 +101,26 @@ public sealed class AnimationManager
 
         instance.Start(handoff);
         _storyboards.Add(instance);
+        Log.Debug("[AnimationManager] BeginStoryboard: added storyboard instance, storyboards count={Count}", _storyboards.Count);
         InvalidateFrozenLaneState(instance);
         if (isControllable && !string.IsNullOrWhiteSpace(controlName))
         {
             _controllableByName[new StoryboardControlKey(containingObject, controlName)] = instance;
+            Log.Debug("[AnimationManager] BeginStoryboard: registered controllable with key=StoryboardControlKey({ContainingObject}, {ControlName})",
+                containingObject.GetHashCode(), controlName);
         }
     }
 
     public void PrepareStoryboardMetadata(Storyboard storyboard)
     {
+        Log.Debug("[AnimationManager] PrepareStoryboardMetadata called for storyboard={StoryboardId}", storyboard.GetHashCode());
         _ = GetOrCreatePreparedStoryboardMetadata(storyboard);
     }
 
     public void PauseStoryboard(Storyboard storyboard, FrameworkElement containingObject)
     {
+        Log.Debug("[AnimationManager] PauseStoryboard: storyboard={StoryboardId}, containingObject={ContainingObject}",
+            storyboard.GetHashCode(), containingObject.GetHashCode());
         foreach (var instance in FindInstances(storyboard, containingObject))
         {
             instance.Pause(_currentTime);
@@ -109,6 +129,8 @@ public sealed class AnimationManager
 
     public void ResumeStoryboard(Storyboard storyboard, FrameworkElement containingObject)
     {
+        Log.Debug("[AnimationManager] ResumeStoryboard: storyboard={StoryboardId}, containingObject={ContainingObject}",
+            storyboard.GetHashCode(), containingObject.GetHashCode());
         foreach (var instance in FindInstances(storyboard, containingObject))
         {
             instance.Resume(_currentTime);
@@ -118,6 +140,8 @@ public sealed class AnimationManager
 
     public void StopStoryboard(Storyboard storyboard, FrameworkElement containingObject)
     {
+        Log.Debug("[AnimationManager] StopStoryboard: storyboard={StoryboardId}, containingObject={ContainingObject}",
+            storyboard.GetHashCode(), containingObject.GetHashCode());
         foreach (var instance in FindInstances(storyboard, containingObject))
         {
             instance.Stop();
@@ -126,6 +150,8 @@ public sealed class AnimationManager
 
     public void RemoveStoryboard(Storyboard storyboard, FrameworkElement containingObject)
     {
+        Log.Debug("[AnimationManager] RemoveStoryboard: storyboard={StoryboardId}, containingObject={ContainingObject}",
+            storyboard.GetHashCode(), containingObject.GetHashCode());
         foreach (var instance in FindInstances(storyboard, containingObject))
         {
             instance.Remove();
@@ -134,6 +160,8 @@ public sealed class AnimationManager
 
     public void SeekStoryboard(Storyboard storyboard, FrameworkElement containingObject, TimeSpan offset)
     {
+        Log.Debug("[AnimationManager] SeekStoryboard: storyboard={StoryboardId}, containingObject={ContainingObject}, offset={Offset}",
+            storyboard.GetHashCode(), containingObject.GetHashCode(), offset);
         foreach (var instance in FindInstances(storyboard, containingObject))
         {
             instance.Seek(offset, TimeSeekOrigin.BeginTime, _currentTime);
@@ -143,6 +171,8 @@ public sealed class AnimationManager
 
     public void SetStoryboardSpeedRatio(Storyboard storyboard, FrameworkElement containingObject, float speedRatio)
     {
+        Log.Debug("[AnimationManager] SetStoryboardSpeedRatio: storyboard={StoryboardId}, containingObject={ContainingObject}, speedRatio={SpeedRatio}",
+            storyboard.GetHashCode(), containingObject.GetHashCode(), speedRatio);
         foreach (var instance in FindInstances(storyboard, containingObject))
         {
             instance.SpeedRatio = Math.Max(0.01f, speedRatio);
@@ -152,6 +182,8 @@ public sealed class AnimationManager
 
     public void SkipStoryboardToFill(Storyboard storyboard, FrameworkElement containingObject)
     {
+        Log.Debug("[AnimationManager] SkipStoryboardToFill: storyboard={StoryboardId}, containingObject={ContainingObject}",
+            storyboard.GetHashCode(), containingObject.GetHashCode());
         foreach (var instance in FindInstances(storyboard, containingObject))
         {
             instance.SkipToFill(_currentTime);
@@ -161,29 +193,43 @@ public sealed class AnimationManager
 
     internal bool TryResolveControllable(FrameworkElement containingObject, string controlName, out StoryboardInstance? instance)
     {
-        return _controllableByName.TryGetValue(new StoryboardControlKey(containingObject, controlName), out instance);
+        Log.Debug("[AnimationManager] TryResolveControllable: containingObject={ContainingObject}, controlName={ControlName}",
+            containingObject.GetHashCode(), controlName);
+        var result = _controllableByName.TryGetValue(new StoryboardControlKey(containingObject, controlName), out instance);
+        Log.Debug("[AnimationManager] TryResolveControllable result={Result}, instance={InstanceDebugId}",
+            result, instance?.DebugId);
+        return result;
     }
 
     internal void SetControllableSpeedRatio(StoryboardInstance instance, float speedRatio)
     {
+        Log.Debug("[AnimationManager] SetControllableSpeedRatio: instance={InstanceDebugId}, speedRatio={SpeedRatio}",
+            instance.DebugId, speedRatio);
         instance.SpeedRatio = Math.Max(0.01f, speedRatio);
         InvalidateFrozenLaneState(instance);
     }
 
     internal long ReserveSequence()
     {
-        return ++_nextSequence;
+        var result = ++_nextSequence;
+        Log.Debug("[AnimationManager] ReserveSequence: returning {Sequence}", result);
+        return result;
     }
 
     internal int ReserveStoryboardInstanceId()
     {
-        return ++_nextStoryboardInstanceId;
+        var result = ++_nextStoryboardInstanceId;
+        Log.Debug("[AnimationManager] ReserveStoryboardInstanceId: returning {InstanceId}", result);
+        return result;
     }
 
     internal void RemoveFromLane(AnimationLaneKey key, StoryboardInstance owner, HandoffBehavior handoff)
     {
+        Log.Debug("[AnimationManager] RemoveFromLane: key={LaneKey}, owner={OwnerDebugId}, handoff={Handoff}",
+            key, owner.DebugId, handoff);
         if (handoff != HandoffBehavior.SnapshotAndReplace)
         {
+            Log.Debug("[AnimationManager] RemoveFromLane early return: handoff != SnapshotAndReplace");
             return;
         }
 
@@ -202,8 +248,11 @@ public sealed class AnimationManager
 
     internal void RemoveFromLanes(IReadOnlyCollection<AnimationLaneKey> keys, StoryboardInstance owner, HandoffBehavior handoff)
     {
+        Log.Debug("[AnimationManager] RemoveFromLanes: keyCount={KeyCount}, owner={OwnerDebugId}, handoff={Handoff}",
+            keys.Count, owner.DebugId, handoff);
         if (handoff != HandoffBehavior.SnapshotAndReplace || keys.Count == 0)
         {
+            Log.Debug("[AnimationManager] RemoveFromLanes early return: handoff != SnapshotAndReplace or keys empty");
             return;
         }
 
@@ -225,16 +274,24 @@ public sealed class AnimationManager
 
     private IEnumerable<StoryboardInstance> FindInstances(Storyboard storyboard, FrameworkElement containingObject)
     {
-        return _storyboards.Where(s => ReferenceEquals(s.Storyboard, storyboard) && ReferenceEquals(s.Scope, containingObject));
+        Log.Debug("[AnimationManager] FindInstances: storyboard={StoryboardId}, containingObject={ContainingObject}",
+            storyboard.GetHashCode(), containingObject.GetHashCode());
+        var result = _storyboards.Where(s => ReferenceEquals(s.Storyboard, storyboard) && ReferenceEquals(s.Scope, containingObject));
+        var count = result.Count();
+        Log.Debug("[AnimationManager] FindInstances: found {Count} instances", count);
+        return result;
     }
 
     internal StoryboardInstance.PreparedStoryboardMetadata GetOrCreatePreparedStoryboardMetadata(Storyboard storyboard)
     {
+        Log.Debug("[AnimationManager] GetOrCreatePreparedStoryboardMetadata: storyboard={StoryboardId}", storyboard.GetHashCode());
         if (_preparedStoryboardMetadata.TryGetValue(storyboard, out var prepared))
         {
+            Log.Debug("[AnimationManager] GetOrCreatePreparedStoryboardMetadata: cache hit");
             return prepared;
         }
 
+        Log.Debug("[AnimationManager] GetOrCreatePreparedStoryboardMetadata: cache miss, creating new metadata");
         prepared = StoryboardInstance.PreparedStoryboardMetadata.Create(storyboard);
         _preparedStoryboardMetadata.Add(storyboard, prepared);
         return prepared;
@@ -242,6 +299,7 @@ public sealed class AnimationManager
 
     private void ComposeAndApplyActiveLanes()
     {
+        Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes entered");
         var activeByLane = new Dictionary<AnimationLaneKey, List<LaneContribution>>();
         foreach (var storyboard in _storyboards)
         {
@@ -267,19 +325,23 @@ public sealed class AnimationManager
             }
         }
 
+        Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes: active lanes computed, processing inactives");
         var inactive = _appliedLanes.Keys.Where(k => !activeByLane.ContainsKey(k)).ToList();
         foreach (var key in inactive)
         {
             var state = _appliedLanes[key];
             if (state.IsParkedFrozen && HasLiveContributionForLane(key))
             {
+                Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes: skipping inactive key={LaneKey} due to live contribution", key);
                 continue;
             }
 
+            Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes: clearing and removing inactive key={LaneKey}", key);
             state.Sink.ClearValue(state.BaseValue);
             _appliedLanes.Remove(key);
         }
 
+        Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes: processing {ActiveLaneCount} active lanes", activeByLane.Count);
         foreach (var pair in activeByLane)
         {
             var key = pair.Key;
@@ -287,6 +349,7 @@ public sealed class AnimationManager
             var sink = laneContributions[0].Sink;
             if (!_appliedLanes.TryGetValue(key, out var applied))
             {
+                Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes: creating new AppliedLaneState for key={LaneKey}", key);
                 applied = new AppliedLaneState(sink, sink.GetValue());
                 _appliedLanes[key] = applied;
             }
@@ -298,6 +361,7 @@ public sealed class AnimationManager
                 contributionSignature = ComputeContributionSignature(laneContributions);
                 if (applied.HasFrozenContributionSignature && applied.FrozenContributionSignature == contributionSignature)
                 {
+                    Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes: parking frozen for key={LaneKey}, signature={Signature}", key, contributionSignature);
                     applied.IsParkedFrozen = true;
                     continue;
                 }
@@ -315,6 +379,7 @@ public sealed class AnimationManager
             var converted = ConvertForSinkType(current, sink.ValueType);
             if (!applied.HasLastAppliedValue || !ValuesEqual(applied.LastAppliedValue, converted))
             {
+                Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes: setting value for key={LaneKey}", key);
                 sink.SetValue(converted);
                 applied.LastAppliedValue = converted;
                 applied.HasLastAppliedValue = true;
@@ -322,17 +387,20 @@ public sealed class AnimationManager
 
             if (hasTimeAdvancingContribution)
             {
+                Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes: time-advancing contribution for key={LaneKey}", key);
                 applied.HasFrozenContributionSignature = false;
                 applied.FrozenContributionSignature = 0;
                 applied.IsParkedFrozen = false;
             }
             else
             {
+                Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes: freezing contribution for key={LaneKey}, signature={Signature}", key, contributionSignature);
                 applied.HasFrozenContributionSignature = true;
                 applied.FrozenContributionSignature = contributionSignature;
                 applied.IsParkedFrozen = true;
             }
         }
+        Log.Debug("[AnimationManager] ComposeAndApplyActiveLanes completed");
     }
 
     private bool HasLiveContributionForLane(AnimationLaneKey key)
@@ -358,6 +426,7 @@ public sealed class AnimationManager
 
     private void InvalidateFrozenLaneState(StoryboardInstance storyboard)
     {
+        Log.Debug("[AnimationManager] InvalidateFrozenLaneState for storyboard instance={InstanceDebugId}", storyboard.DebugId);
         foreach (var entry in storyboard.Entries)
         {
             InvalidateFrozenLaneState(entry.Key);
@@ -368,9 +437,11 @@ public sealed class AnimationManager
     {
         if (!_appliedLanes.TryGetValue(key, out var state))
         {
+            Log.Debug("[AnimationManager] InvalidateFrozenLaneState: key={LaneKey} not found in applied lanes", key);
             return;
         }
 
+        Log.Debug("[AnimationManager] InvalidateFrozenLaneState: invalidating key={LaneKey}", key);
         state.IsParkedFrozen = false;
         state.HasFrozenContributionSignature = false;
         state.FrozenContributionSignature = 0;
@@ -559,6 +630,7 @@ public sealed class AnimationManager
 
     private void CleanupCompletedStoryboards()
     {
+        Log.Debug("[AnimationManager] CleanupCompletedStoryboards: starting with {Count} storyboards", _storyboards.Count);
         for (var i = _storyboards.Count - 1; i >= 0; i--)
         {
             var instance = _storyboards[i];
@@ -567,12 +639,16 @@ public sealed class AnimationManager
                 continue;
             }
 
+            Log.Debug("[AnimationManager] CleanupCompletedStoryboards: removing completed instance={InstanceDebugId} at index={Index}",
+                instance.DebugId, i);
             _storyboards.RemoveAt(i);
             if (instance.ControlName != null)
             {
                 _controllableByName.Remove(new StoryboardControlKey(instance.Scope, instance.ControlName));
+                Log.Debug("[AnimationManager] CleanupCompletedStoryboards: removed controllable entry for {ControlName}", instance.ControlName);
             }
         }
+        Log.Debug("[AnimationManager] CleanupCompletedStoryboards: completed with {Count} storyboards remaining", _storyboards.Count);
     }
 
     private sealed class AppliedLaneState
@@ -601,6 +677,7 @@ public sealed class AnimationManager
 
 internal sealed class StoryboardInstance
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<StoryboardInstance>();
     private readonly AnimationManager _manager;
     private readonly List<AnimationLaneEntry> _entries = new();
     private readonly Func<string, object?>? _resolveTargetByName;
@@ -617,6 +694,8 @@ internal sealed class StoryboardInstance
         string? controlName,
         bool isControllable)
     {
+        Log.Debug("[AnimationManager] StoryboardInstance constructor: storyboard={StoryboardId}, scope={ScopeId}, controlName={ControlName}, isControllable={IsControllable}",
+            storyboard.GetHashCode(), scope.GetHashCode(), controlName, isControllable);
         _manager = manager;
         Storyboard = storyboard;
         Scope = scope;
@@ -625,6 +704,7 @@ internal sealed class StoryboardInstance
         ControlName = controlName;
         IsControllable = isControllable;
         DebugId = manager.ReserveStoryboardInstanceId();
+        Log.Information("[AnimationManager] StoryboardInstance created: debugId={DebugId}", DebugId);
     }
 
     public int DebugId { get; }
@@ -652,21 +732,27 @@ internal sealed class StoryboardInstance
 
     public void Start(HandoffBehavior handoff)
     {
+        Log.Information("[AnimationManager] StoryboardInstance.Start: debugId={DebugId}, handoff={Handoff}", DebugId, handoff);
         var laneKeysToReplace = new HashSet<AnimationLaneKey>();
         var resolvedTargetCache = new Dictionary<string, object?>(StringComparer.Ordinal);
         var preparedMetadata = _manager.GetOrCreatePreparedStoryboardMetadata(Storyboard);
 
+        Log.Debug("[AnimationManager] StoryboardInstance.Start: processing {LaneCount} lanes for debugId={DebugId}",
+            preparedMetadata.Lanes.Count, DebugId);
         foreach (var descriptor in preparedMetadata.Lanes)
         {
             var target = ResolveTarget(descriptor.Animation, Scope, _resolveTargetByName, resolvedTargetCache);
             if (target == null)
             {
+                Log.Debug("[AnimationManager] StoryboardInstance.Start: target unresolved for animation, skipping lane");
                 continue;
             }
 
             var sink = AnimationPropertyPathResolver.Resolve(target, descriptor.Animation.TargetProperty);
             if (sink == null)
             {
+                Log.Debug("[AnimationManager] StoryboardInstance.Start: sink unresolved for target={Target}, property={Property}",
+                    target.GetHashCode(), descriptor.Animation.TargetProperty);
                 continue;
             }
 
@@ -682,16 +768,21 @@ internal sealed class StoryboardInstance
                     DebugId,
                     ControlName,
                     descriptor.Animation.TargetProperty));
+            Log.Debug("[AnimationManager] StoryboardInstance.Start: added lane entry for property={Property}", descriptor.Animation.TargetProperty);
         }
 
         _manager.RemoveFromLanes(laneKeysToReplace, this, handoff);
         IsCompleted = _entries.Count == 0;
+        Log.Information("[AnimationManager] StoryboardInstance.Start completed: debugId={DebugId}, isCompleted={IsCompleted}, entries={EntryCount}",
+            DebugId, IsCompleted, _entries.Count);
     }
 
     public void Update(TimeSpan now)
     {
+        Log.Debug("[AnimationManager] StoryboardInstance.Update: debugId={DebugId}, now={Now}", DebugId, now);
         if (IsCompleted || IsPaused)
         {
+            Log.Debug("[AnimationManager] StoryboardInstance.Update early return: isCompleted={IsCompleted}, isPaused={IsPaused}", IsCompleted, IsPaused);
             return;
         }
 
@@ -702,52 +793,65 @@ internal sealed class StoryboardInstance
         }
 
         IsCompleted = _entries.All(e => e.IsStopped);
+        Log.Debug("[AnimationManager] StoryboardInstance.Update completed: debugId={DebugId}, isCompleted={IsCompleted}", DebugId, IsCompleted);
     }
 
     public void Pause(TimeSpan now)
     {
+        Log.Debug("[AnimationManager] StoryboardInstance.Pause: debugId={DebugId}, now={Now}", DebugId, now);
         if (IsCompleted || IsPaused)
         {
+            Log.Debug("[AnimationManager] StoryboardInstance.Pause early return: isCompleted={IsCompleted}, isPaused={IsPaused}", IsCompleted, IsPaused);
             return;
         }
 
         IsPaused = true;
         _pauseStartedAt = now;
+        Log.Information("[AnimationManager] StoryboardInstance.Pause completed: debugId={DebugId}", DebugId);
     }
 
     public void Resume(TimeSpan now)
     {
+        Log.Debug("[AnimationManager] StoryboardInstance.Resume: debugId={DebugId}, now={Now}", DebugId, now);
         if (IsCompleted || !IsPaused)
         {
+            Log.Debug("[AnimationManager] StoryboardInstance.Resume early return: isCompleted={IsCompleted}, isPaused={IsPaused}", IsCompleted, IsPaused);
             return;
         }
 
         IsPaused = false;
         _pausedDuration += now - _pauseStartedAt;
+        Log.Information("[AnimationManager] StoryboardInstance.Resume completed: debugId={DebugId}, totalPausedDuration={PausedDuration}", DebugId, _pausedDuration);
     }
 
     public void Stop()
     {
+        Log.Debug("[AnimationManager] StoryboardInstance.Stop: debugId={DebugId}", DebugId);
         foreach (var entry in _entries)
         {
             entry.Stop();
         }
 
         IsCompleted = true;
+        Log.Information("[AnimationManager] StoryboardInstance.Stop completed: debugId={DebugId}", DebugId);
     }
 
     public void Remove()
     {
+        Log.Debug("[AnimationManager] StoryboardInstance.Remove: debugId={DebugId}", DebugId);
         foreach (var entry in _entries)
         {
             entry.Remove();
         }
 
         IsCompleted = true;
+        Log.Information("[AnimationManager] StoryboardInstance.Remove completed: debugId={DebugId}", DebugId);
     }
 
     public void Seek(TimeSpan offset, TimeSeekOrigin origin, TimeSpan now)
     {
+        Log.Debug("[AnimationManager] StoryboardInstance.Seek: debugId={DebugId}, offset={Offset}, origin={Origin}, now={Now}",
+            DebugId, offset, origin, now);
         var clamped = offset < TimeSpan.Zero ? TimeSpan.Zero : offset;
         if (origin == TimeSeekOrigin.Duration)
         {
@@ -770,12 +874,15 @@ internal sealed class StoryboardInstance
         {
             entry.Seek(now, _startedAt);
         }
+        Log.Debug("[AnimationManager] StoryboardInstance.Seek completed: debugId={DebugId}, newStartedAt={StartedAt}", DebugId, _startedAt);
     }
 
     public void SkipToFill(TimeSpan now)
     {
+        Log.Debug("[AnimationManager] StoryboardInstance.SkipToFill: debugId={DebugId}, now={Now}", DebugId, now);
         if (Storyboard.RepeatBehavior.IsForever)
         {
+            Log.Debug("[AnimationManager] StoryboardInstance.SkipToFill early return: forever repeat behavior");
             return;
         }
 
@@ -785,10 +892,12 @@ internal sealed class StoryboardInstance
         }
 
         IsCompleted = _entries.All(e => e.IsStopped);
+        Log.Debug("[AnimationManager] StoryboardInstance.SkipToFill completed: debugId={DebugId}, isCompleted={IsCompleted}", DebugId, IsCompleted);
     }
 
     public void RemoveLane(AnimationLaneKey key)
     {
+        Log.Debug("[AnimationManager] StoryboardInstance.RemoveLane: debugId={DebugId}, key={LaneKey}", DebugId, key);
         foreach (var entry in _entries)
         {
             if (entry.Key.Equals(key))
@@ -800,8 +909,10 @@ internal sealed class StoryboardInstance
 
     public void RemoveLanes(IReadOnlyCollection<AnimationLaneKey> keys)
     {
+        Log.Debug("[AnimationManager] StoryboardInstance.RemoveLanes: debugId={DebugId}, keyCount={KeyCount}", DebugId, keys.Count);
         if (keys.Count == 0)
         {
+            Log.Debug("[AnimationManager] StoryboardInstance.RemoveLanes early return: empty keys");
             return;
         }
 
@@ -928,6 +1039,7 @@ internal sealed class StoryboardInstance
 
 internal sealed class AnimationLaneEntry
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<AnimationLaneEntry>();
     private readonly AnimationValueSink _sink;
     private readonly object? _originValue;
     private readonly object? _destinationValue;
@@ -949,6 +1061,8 @@ internal sealed class AnimationLaneEntry
         string? ownerControlName,
         string targetPropertyPath)
     {
+        Log.Debug("[AnimationManager] AnimationLaneEntry constructor: sequence={Sequence}, targetPropertyPath={PropertyPath}",
+            sequence, targetPropertyPath);
         _sink = sink;
         Animation = animation;
         _startedAt = startedAt;
@@ -976,8 +1090,11 @@ internal sealed class AnimationLaneEntry
 
     public void Seek(TimeSpan now, TimeSpan startedAt)
     {
+        Log.Debug("[AnimationManager] AnimationLaneEntry.Seek: sequence={Sequence}, now={Now}, startedAt={StartedAt}",
+            Sequence, now, startedAt);
         if (IsStopped)
         {
+            Log.Debug("[AnimationManager] AnimationLaneEntry.Seek early return: isStopped=true");
             return;
         }
 
@@ -988,8 +1105,11 @@ internal sealed class AnimationLaneEntry
 
     public void SkipToFill(TimeSpan now, TimeSpan startedAt)
     {
+        Log.Debug("[AnimationManager] AnimationLaneEntry.SkipToFill: sequence={Sequence}, now={Now}, startedAt={StartedAt}",
+            Sequence, now, startedAt);
         if (IsStopped)
         {
+            Log.Debug("[AnimationManager] AnimationLaneEntry.SkipToFill early return: isStopped=true");
             return;
         }
 
@@ -1000,6 +1120,7 @@ internal sealed class AnimationLaneEntry
         // Forever timelines do not have a terminal fill boundary to skip to.
         if (Animation.RepeatBehavior.IsForever)
         {
+            Log.Debug("[AnimationManager] AnimationLaneEntry.SkipToFill early return: forever repeat behavior");
             return;
         }
 
@@ -1016,6 +1137,7 @@ internal sealed class AnimationLaneEntry
             IsStopped = true;
             _isForcedFillHold = false;
             _latest = null;
+            Log.Debug("[AnimationManager] AnimationLaneEntry.SkipToFill: FillBehavior=Stop, marking stopped");
             return;
         }
 
@@ -1034,10 +1156,12 @@ internal sealed class AnimationLaneEntry
             _ownerControlName,
             _targetPropertyPath);
         _isForcedFillHold = true;
+        Log.Debug("[AnimationManager] AnimationLaneEntry.SkipToFill: hold value applied, _isForcedFillHold=true");
     }
 
     public void Stop()
     {
+        Log.Debug("[AnimationManager] AnimationLaneEntry.Stop: sequence={Sequence}", Sequence);
         IsStopped = true;
         _isForcedFillHold = false;
         IsTimeAdvancing = false;
@@ -1045,6 +1169,7 @@ internal sealed class AnimationLaneEntry
 
     public void Remove()
     {
+        Log.Debug("[AnimationManager] AnimationLaneEntry.Remove: sequence={Sequence}", Sequence);
         IsStopped = true;
         _isForcedFillHold = false;
         IsTimeAdvancing = false;
@@ -1052,13 +1177,17 @@ internal sealed class AnimationLaneEntry
 
     public void Advance(TimeSpan now, TimeSpan pausedDuration)
     {
+        Log.Debug("[AnimationManager] AnimationLaneEntry.Advance: sequence={Sequence}, now={Now}, pausedDuration={PausedDuration}",
+            Sequence, now, pausedDuration);
         if (IsStopped)
         {
+            Log.Debug("[AnimationManager] AnimationLaneEntry.Advance early return: isStopped=true");
             return;
         }
 
         if (_isForcedFillHold)
         {
+            Log.Debug("[AnimationManager] AnimationLaneEntry.Advance: _isForcedFillHold=true, setting isTimeAdvancing=false");
             IsTimeAdvancing = false;
             return;
         }
@@ -1067,6 +1196,7 @@ internal sealed class AnimationLaneEntry
         var elapsed = now - startAt;
         if (elapsed < TimeSpan.Zero)
         {
+            Log.Debug("[AnimationManager] AnimationLaneEntry.Advance: elapsed < 0, resetting");
             _latest = null;
             IsTimeAdvancing = false;
             return;
@@ -1075,12 +1205,14 @@ internal sealed class AnimationLaneEntry
         var effectiveDuration = ResolveEffectiveDuration(Animation);
         if (effectiveDuration <= TimeSpan.Zero)
         {
+            Log.Debug("[AnimationManager] AnimationLaneEntry.Advance: effectiveDuration <= 0, handling zero-duration case");
             var finalValue = ConvertForSink(Animation.GetCurrentValue(_originValue, _destinationValue, 1f));
             if (Animation.FillBehavior == FillBehavior.Stop)
             {
                 IsStopped = true;
                 IsTimeAdvancing = false;
                 _latest = null;
+                Log.Debug("[AnimationManager] AnimationLaneEntry.Advance: zero-duration FillBehavior.Stop, marking stopped");
             }
             else
             {
@@ -1095,6 +1227,7 @@ internal sealed class AnimationLaneEntry
                     _ownerStoryboardInstanceId,
                     _ownerControlName,
                     _targetPropertyPath);
+                Log.Debug("[AnimationManager] AnimationLaneEntry.Advance: zero-duration FillBehavior.HoldEnd, holding final value");
             }
 
             return;
@@ -1124,12 +1257,14 @@ internal sealed class AnimationLaneEntry
                     _ownerStoryboardInstanceId,
                     _ownerControlName,
                     _targetPropertyPath);
+                Log.Debug("[AnimationManager] AnimationLaneEntry.Advance: HoldEnd at boundary, holding");
             }
             else
             {
                 IsStopped = true;
                 IsTimeAdvancing = false;
                 _latest = null;
+                Log.Debug("[AnimationManager] AnimationLaneEntry.Advance: past duration, marking stopped");
             }
 
             return;
@@ -1148,6 +1283,7 @@ internal sealed class AnimationLaneEntry
             _ownerStoryboardInstanceId,
             _ownerControlName,
             _targetPropertyPath);
+        Log.Debug("[AnimationManager] AnimationLaneEntry.Advance: time-advancing, cycleProgress={CycleProgress}", cycleProgress);
     }
 
     public bool TryGetContribution(out LaneContribution contribution)

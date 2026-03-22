@@ -11,6 +11,7 @@ using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
@@ -78,6 +79,8 @@ public class DataGrid : MultiSelector
     private const float HeaderResizeGripWidth = 6f;
     private const float HeaderDragThreshold = 4f;
 
+    private static readonly Serilog.ILogger Log = Logger.GetFor<DataGrid>();
+
     private readonly ObservableCollection<DataGridColumn> _columns = new();
     private readonly ObservableCollection<DataGridCellInfo> _selectedCells = new();
     private readonly DataGridState _state = new();
@@ -115,6 +118,7 @@ public class DataGrid : MultiSelector
 
     public DataGrid()
     {
+        Log.Debug("[DataGrid] DataGrid constructor starting");
         Focusable = true;
         _selectedCellsView = new ReadOnlyObservableCollection<DataGridCellInfo>(_selectedCells);
         _rowsPresenter = new DataGridRowsPresenter(this);
@@ -125,6 +129,7 @@ public class DataGrid : MultiSelector
         _rowsPresenter.ScrollViewer.DependencyPropertyChanged += OnScrollViewerDependencyPropertyChanged;
         RegisterCommandBindings();
         RegisterInputBindings();
+        Log.Information("[DataGrid] DataGrid constructor completed");
     }
 
     public event EventHandler<DataGridSortingEventArgs>? Sorting;
@@ -194,16 +199,19 @@ public class DataGrid : MultiSelector
 
     internal bool TryGetScrollableCellClipRect(int displayColumnIndex, out LayoutRect clipRect)
     {
+        Log.Debug("[DataGrid] TryGetScrollableCellClipRect called with displayColumnIndex={DisplayColumnIndex}", displayColumnIndex);
         clipRect = default;
         var displayColumns = GetDisplayColumns();
         var frozenCount = Math.Clamp(FrozenColumnCount, 0, displayColumns.Count);
         if (displayColumnIndex < frozenCount)
         {
+            Log.Debug("[DataGrid] TryGetScrollableCellClipRect returning false: column is frozen");
             return false;
         }
 
         if (!_rowsPresenter.ScrollViewer.TryGetContentViewportClipRect(out var viewportRect))
         {
+            Log.Debug("[DataGrid] TryGetScrollableCellClipRect returning false: could not get viewport clip rect");
             return false;
         }
 
@@ -211,6 +219,7 @@ public class DataGrid : MultiSelector
         var clipRight = viewportRect.X + viewportRect.Width;
         if (clipRight <= clipLeft)
         {
+            Log.Debug("[DataGrid] TryGetScrollableCellClipRect returning false: clipRight <= clipLeft");
             return false;
         }
 
@@ -220,11 +229,13 @@ public class DataGrid : MultiSelector
 
     internal bool TryGetScrollableHeaderClipRect(int displayColumnIndex, out LayoutRect clipRect)
     {
+        Log.Debug("[DataGrid] TryGetScrollableHeaderClipRect called with displayColumnIndex={DisplayColumnIndex}", displayColumnIndex);
         clipRect = default;
         var displayColumns = GetDisplayColumns();
         var frozenCount = Math.Clamp(FrozenColumnCount, 0, displayColumns.Count);
         if (displayColumnIndex < frozenCount)
         {
+            Log.Debug("[DataGrid] TryGetScrollableHeaderClipRect returning false: column is frozen");
             return false;
         }
 
@@ -235,6 +246,7 @@ public class DataGrid : MultiSelector
         var headerHeight = ColumnHeadersVisibleForLayout ? GetEffectiveColumnHeaderHeight() : 0f;
         if (innerWidth <= 0f || headerHeight <= 0f)
         {
+            Log.Debug("[DataGrid] TryGetScrollableHeaderClipRect returning false: innerWidth or headerHeight is zero");
             return false;
         }
 
@@ -242,6 +254,7 @@ public class DataGrid : MultiSelector
         var clipRight = innerX + innerWidth;
         if (clipRight <= clipLeft)
         {
+            Log.Debug("[DataGrid] TryGetScrollableHeaderClipRect returning false: clipRight <= clipLeft");
             return false;
         }
 
@@ -254,6 +267,7 @@ public class DataGrid : MultiSelector
 
     public override void InvalidateMeasure()
     {
+        Log.Debug("[DataGrid] InvalidateMeasure called");
         base.InvalidateMeasure();
     }
 
@@ -307,6 +321,7 @@ public class DataGrid : MultiSelector
 
     protected override void OnItemsChanged()
     {
+        Log.Debug("[DataGrid] OnItemsChanged called");
         base.OnItemsChanged();
         UpdateObservedCurrentItemViewSubscription();
         RefreshGridState(refreshColumns: true);
@@ -315,6 +330,7 @@ public class DataGrid : MultiSelector
 
     protected override void OnItemsIncrementalChanged(NotifyCollectionChangedEventArgs e)
     {
+        Log.Debug("[DataGrid] OnItemsIncrementalChanged called with action={Action}", e.Action);
         _ = e;
         RefreshGridState(refreshColumns: _columns.Count == 0);
         PullCurrentRowFromCurrentItem();
@@ -322,6 +338,7 @@ public class DataGrid : MultiSelector
 
     protected override void OnItemsResetReconciled()
     {
+        Log.Debug("[DataGrid] OnItemsResetReconciled called");
         RefreshGridState(refreshColumns: false, invalidateMeasure: false);
         PullCurrentRowFromCurrentItem();
     }
@@ -330,9 +347,11 @@ public class DataGrid : MultiSelector
 
     protected override void OnSelectionChanged(SelectionChangedEventArgs args)
     {
+        Log.Debug("[DataGrid] OnSelectionChanged called: removedItems={RemovedCount}, addedItems={AddedCount}", args.RemovedItems.Count, args.AddedItems.Count);
         base.OnSelectionChanged(args);
         if (_isApplyingSelectorSelection)
         {
+            Log.Debug("[DataGrid] OnSelectionChanged early return: _isApplyingSelectorSelection is true");
             return;
         }
 
@@ -341,6 +360,7 @@ public class DataGrid : MultiSelector
 
     protected override void OnDependencyPropertyChanged(DependencyPropertyChangedEventArgs args)
     {
+        Log.Debug("[DataGrid] OnDependencyPropertyChanged called with property={Property}", args.Property.Name);
         base.OnDependencyPropertyChanged(args);
         if (args.Property == FontSizeProperty ||
             args.Property == FontFamilyProperty ||
@@ -370,6 +390,7 @@ public class DataGrid : MultiSelector
 
     protected override Vector2 MeasureOverride(Vector2 availableSize)
     {
+        Log.Debug("[DataGrid] MeasureOverride called with availableSize={AvailableSize}", availableSize);
         EnsureColumnStatesCurrent();
         var border = BorderThickness;
         var innerWidth = MathF.Max(0f, availableSize.X - (border * 2f));
@@ -382,11 +403,13 @@ public class DataGrid : MultiSelector
         var desired = new Vector2(
             MathF.Max(rowHeaderWidth + GetColumnsTotalWidth(), _rowsPresenter.ScrollViewer.DesiredSize.X) + (border * 2f),
             headerHeight + _rowsPresenter.ScrollViewer.DesiredSize.Y + (border * 2f));
+        Log.Debug("[DataGrid] MeasureOverride returning desired={Desired}", desired);
         return desired;
     }
 
     protected override Vector2 ArrangeOverride(Vector2 finalSize)
     {
+        Log.Debug("[DataGrid] ArrangeOverride called with finalSize={FinalSize}", finalSize);
         var border = BorderThickness;
         var innerX = LayoutSlot.X + border;
         var innerY = LayoutSlot.Y + border;
@@ -403,6 +426,7 @@ public class DataGrid : MultiSelector
 
     protected override void OnRender(SpriteBatch spriteBatch)
     {
+        Log.Debug("[DataGrid] OnRender called");
         UiDrawing.DrawFilledRect(spriteBatch, LayoutSlot, Background, Opacity);
         if (BorderThickness > 0f) { UiDrawing.DrawRectStroke(spriteBatch, LayoutSlot, BorderThickness, BorderBrush, Opacity); }
     }
@@ -415,21 +439,28 @@ public class DataGrid : MultiSelector
 
     public bool BeginEdit()
     {
+        Log.Debug("[DataGrid] BeginEdit called with no args");
         EnsureCurrentCellInitialized();
         return BeginEdit(DataGridEditTriggerSource.Keyboard, null);
     }
 
     public bool BeginEdit(RoutedEventArgs? editingEventArgs)
     {
+        Log.Debug("[DataGrid] BeginEdit called with editingEventArgs={EditingEventArgs}", editingEventArgs);
         _ = editingEventArgs;
         EnsureCurrentCellInitialized();
         return BeginEdit(DataGridEditTriggerSource.Keyboard, null);
     }
 
-    public bool CommitEdit() => CommitEditInternal(DataGridEditAction.Commit, moveAfterCommit: false, Keys.None, ModifierKeys.None);
+    public bool CommitEdit()
+    {
+        Log.Debug("[DataGrid] CommitEdit called");
+        return CommitEditInternal(DataGridEditAction.Commit, moveAfterCommit: false, Keys.None, ModifierKeys.None);
+    }
 
     public bool CommitEdit(DataGridEditingUnit editingUnit, bool exitEditingMode)
     {
+        Log.Debug("[DataGrid] CommitEdit called with editingUnit={EditingUnit}, exitEditingMode={ExitEditingMode}", editingUnit, exitEditingMode);
         _ = editingUnit;
         if (exitEditingMode)
         {
@@ -439,26 +470,34 @@ public class DataGrid : MultiSelector
         return CommitEditInPlace();
     }
 
-    public bool CancelEdit() => CommitEditInternal(DataGridEditAction.Cancel, moveAfterCommit: false, Keys.None, ModifierKeys.None);
+    public bool CancelEdit()
+    {
+        Log.Debug("[DataGrid] CancelEdit called");
+        return CommitEditInternal(DataGridEditAction.Cancel, moveAfterCommit: false, Keys.None, ModifierKeys.None);
+    }
 
     public bool CancelEdit(DataGridEditingUnit editingUnit)
     {
+        Log.Debug("[DataGrid] CancelEdit called with editingUnit={EditingUnit}", editingUnit);
         _ = editingUnit;
         return CancelEdit();
     }
 
     public void Copy()
     {
+        Log.Debug("[DataGrid] Copy called");
         _ = CopySelectionToClipboard();
     }
 
     public void SelectAllCells()
     {
+        Log.Debug("[DataGrid] SelectAllCells called");
         _ = SelectAllRows();
     }
 
     public void UnselectAllCells()
     {
+        Log.Debug("[DataGrid] UnselectAllCells called");
         ClearAllSelection();
     }
 
@@ -466,14 +505,17 @@ public class DataGrid : MultiSelector
 
     public void ScrollIntoView(object? item, DataGridColumn? column)
     {
+        Log.Debug("[DataGrid] ScrollIntoView called with item={Item}, column={Column}", item, column);
         if (!TryFindRowIndex(item, out var rowIndex))
         {
+            Log.Debug("[DataGrid] ScrollIntoView early return: item not found, rowIndex={RowIndex}", rowIndex);
             return;
         }
 
         EnsureRowVisible(rowIndex);
         if (column == null)
         {
+            Log.Debug("[DataGrid] ScrollIntoView early return: column is null");
             return;
         }
 
@@ -483,18 +525,26 @@ public class DataGrid : MultiSelector
             if (ReferenceEquals(displayColumns[i].Column, column))
             {
                 EnsureColumnVisible(i);
+                Log.Debug("[DataGrid] ScrollIntoView completed: found column at index {ColumnIndex}", i);
                 return;
             }
         }
+        Log.Debug("[DataGrid] ScrollIntoView completed: column not found in display columns");
     }
 
     internal bool HandleKeyDownFromInput(Keys key, ModifierKeys modifiers)
     {
-        if (!IsEnabled || !_isFocusedFromInput) { return false; }
+        Log.Debug("[DataGrid] HandleKeyDownFromInput called with key={Key}, modifiers={Modifiers}", key, modifiers);
+        if (!IsEnabled || !_isFocusedFromInput)
+        {
+            Log.Debug("[DataGrid] HandleKeyDownFromInput early return: IsEnabled={IsEnabled}, _isFocusedFromInput={IsFocusedFromInput}", IsEnabled, _isFocusedFromInput);
+            return false;
+        }
         EnsureCurrentCellInitialized();
 
         if (_state.Edit.IsEditing)
         {
+            Log.Debug("[DataGrid] HandleKeyDownFromInput: currently editing");
             if (TryExecuteRegisteredKeyBindings(key, modifiers)) { return true; }
             if (key == Keys.Tab) { return CommitEditInternal(DataGridEditAction.Commit, moveAfterCommit: true, Keys.Tab, modifiers); }
             return ForwardEditorKeyInput(key, modifiers);
@@ -502,7 +552,7 @@ public class DataGrid : MultiSelector
 
         if (TryExecuteRegisteredKeyBindings(key, modifiers)) { return true; }
 
-        return key switch
+        var result = key switch
         {
             Keys.Left => MoveCurrentCellByColumn(-1, modifiers),
             Keys.Right => MoveCurrentCellByColumn(1, modifiers),
@@ -518,6 +568,8 @@ public class DataGrid : MultiSelector
             Keys.Enter => MoveCurrentCellByRow(1, modifiers),
             _ => false
         };
+        Log.Debug("[DataGrid] HandleKeyDownFromInput result: {Result}", result);
+        return result;
     }
 
     protected override void SelectAllCore()
@@ -540,11 +592,14 @@ public class DataGrid : MultiSelector
 
     internal bool ShouldRetainFocusForInputTarget(UIElement target)
     {
-        return _state.Edit.IsEditing && IsWithinActiveEditor(target);
+        var result = _state.Edit.IsEditing && IsWithinActiveEditor(target);
+        Log.Debug("[DataGrid] ShouldRetainFocusForInputTarget called with target={Target}, returning {Result}", target, result);
+        return result;
     }
 
     internal void SetFocusedFromInput(bool isFocused)
     {
+        Log.Debug("[DataGrid] SetFocusedFromInput called with isFocused={IsFocused}", isFocused);
         _isFocusedFromInput = isFocused;
         if (_state.Edit.ActiveEditorElement is TextBox textBox) { textBox.SetFocusedFromInput(isFocused); }
         if (!isFocused && _state.Edit.IsEditing)
@@ -552,6 +607,7 @@ public class DataGrid : MultiSelector
             var focusedElement = FocusManager.GetFocusedElement();
             if (focusedElement == null || !IsWithinActiveEditor(focusedElement))
             {
+                Log.Debug("[DataGrid] SetFocusedFromInput: committing edit due to focus loss");
                 _ = CommitEdit();
             }
         }
@@ -559,10 +615,16 @@ public class DataGrid : MultiSelector
 
     internal bool HandlePointerDownFromInput(UIElement target, Vector2 pointerPosition, ModifierKeys modifiers, out bool capturePointer)
     {
+        Log.Debug("[DataGrid] HandlePointerDownFromInput called with target={Target}, pointerPosition={PointerPosition}, modifiers={Modifiers}", target, pointerPosition, modifiers);
         capturePointer = false;
-        if (!TryResolveGridTarget(target, out var row, out var cell, out var header)) { return false; }
+        if (!TryResolveGridTarget(target, out var row, out var cell, out var header))
+        {
+            Log.Debug("[DataGrid] HandlePointerDownFromInput early return: TryResolveGridTarget returned false");
+            return false;
+        }
         if (header != null)
         {
+            Log.Debug("[DataGrid] HandlePointerDownFromInput: header is not null, displayIndex={DisplayIndex}", header.ColumnIndex);
             ResetPointerEditTracking();
             var displayIndex = header.ColumnIndex;
             _headerPointerModifiers = modifiers;
@@ -575,10 +637,15 @@ public class DataGrid : MultiSelector
             return true;
         }
 
-        if (row == null) { return false; }
+        if (row == null)
+        {
+            Log.Debug("[DataGrid] HandlePointerDownFromInput early return: row is null");
+            return false;
+        }
         var rowHeaderPressed = cell == null && row.IsPointInRowHeader(pointerPosition);
         if (rowHeaderPressed && SelectionUnit == DataGridSelectionUnit.Cell)
         {
+            Log.Debug("[DataGrid] HandlePointerDownFromInput early return: rowHeaderPressed && SelectionUnit == Cell");
             return false;
         }
 
@@ -596,15 +663,37 @@ public class DataGrid : MultiSelector
 
     internal bool HandlePointerMoveFromInput(Vector2 pointerPosition)
     {
-        if (_isResizingColumn) { SetDisplayColumnWidth(_resizeColumnDisplayIndex, MathF.Max(0f, _resizeStartWidth + (pointerPosition.X - _resizeStartPointerX))); return true; }
-        if (_isPotentialReorder && !_isDraggingColumn && MathF.Abs(pointerPosition.X - _dragStartPointerX) >= HeaderDragThreshold) { _isDraggingColumn = true; }
+        Log.Debug("[DataGrid] HandlePointerMoveFromInput called with pointerPosition={PointerPosition}", pointerPosition);
+        if (_isResizingColumn)
+        {
+            Log.Debug("[DataGrid] HandlePointerMoveFromInput: resizing column, displayIndex={DisplayIndex}", _resizeColumnDisplayIndex);
+            SetDisplayColumnWidth(_resizeColumnDisplayIndex, MathF.Max(0f, _resizeStartWidth + (pointerPosition.X - _resizeStartPointerX)));
+            return true;
+        }
+        if (_isPotentialReorder && !_isDraggingColumn && MathF.Abs(pointerPosition.X - _dragStartPointerX) >= HeaderDragThreshold)
+        {
+            Log.Debug("[DataGrid] HandlePointerMoveFromInput: starting column drag");
+            _isDraggingColumn = true;
+        }
+        Log.Debug("[DataGrid] HandlePointerMoveFromInput returning: _isDraggingColumn={IsDraggingColumn}", _isDraggingColumn);
         return _isDraggingColumn;
     }
 
     internal bool HandlePointerUpFromInput(Vector2 pointerPosition)
     {
-        if (_isResizingColumn) { _isResizingColumn = false; _resizeColumnDisplayIndex = -1; return true; }
-        if (_dragColumnDisplayIndex < 0) { return false; }
+        Log.Debug("[DataGrid] HandlePointerUpFromInput called with pointerPosition={PointerPosition}", pointerPosition);
+        if (_isResizingColumn)
+        {
+            Log.Debug("[DataGrid] HandlePointerUpFromInput: ending column resize");
+            _isResizingColumn = false;
+            _resizeColumnDisplayIndex = -1;
+            return true;
+        }
+        if (_dragColumnDisplayIndex < 0)
+        {
+            Log.Debug("[DataGrid] HandlePointerUpFromInput early return: _dragColumnDisplayIndex < 0");
+            return false;
+        }
         var sourceDisplayIndex = _dragColumnDisplayIndex;
         var dragged = _isPotentialReorder && _isDraggingColumn;
         var headerModifiers = _headerPointerModifiers;
@@ -614,13 +703,18 @@ public class DataGrid : MultiSelector
             var targetDisplayIndex = ResolveHeaderDisplayIndexAtPointer(pointerPosition);
             if (targetDisplayIndex == sourceDisplayIndex)
             {
+                Log.Debug("[DataGrid] HandlePointerUpFromInput: sorting by column {ColumnIndex}", sourceDisplayIndex);
                 SortByDisplayColumnIndex(sourceDisplayIndex, headerModifiers);
             }
 
             return true;
         }
         var dropTargetDisplayIndex = ResolveHeaderDisplayIndexAtPointer(pointerPosition);
-        if (dropTargetDisplayIndex >= 0 && dropTargetDisplayIndex != sourceDisplayIndex) { MoveDisplayColumn(sourceDisplayIndex, dropTargetDisplayIndex); }
+        if (dropTargetDisplayIndex >= 0 && dropTargetDisplayIndex != sourceDisplayIndex)
+        {
+            Log.Debug("[DataGrid] HandlePointerUpFromInput: moving column from {SourceIndex} to {TargetIndex}", sourceDisplayIndex, dropTargetDisplayIndex);
+            MoveDisplayColumn(sourceDisplayIndex, dropTargetDisplayIndex);
+        }
         return true;
     }
 
@@ -642,9 +736,11 @@ public class DataGrid : MultiSelector
     internal void NotifyRowPressed(DataGridRow row, int cellIndex) => Select(row.RowIndex, cellIndex, preserveCurrentWhenFullRow: false);
     internal bool TryGetAutomationCell(int rowIndex, int columnIndex, out DataGridCell cell)
     {
+        Log.Debug("[DataGrid] TryGetAutomationCell called with rowIndex={RowIndex}, columnIndex={ColumnIndex}", rowIndex, columnIndex);
         cell = null!;
         if (!TryGetCell(rowIndex, columnIndex, out _, out var realizedCell, out _))
         {
+            Log.Debug("[DataGrid] TryGetAutomationCell returning false: TryGetCell failed");
             return false;
         }
 
@@ -654,9 +750,11 @@ public class DataGrid : MultiSelector
 
     internal bool TryGetAutomationCell(DataGridCellInfo cellInfo, out DataGridCell cell)
     {
+        Log.Debug("[DataGrid] TryGetAutomationCell called with cellInfo={CellInfo}, IsValid={IsValid}", cellInfo, cellInfo.IsValid);
         cell = null!;
         if (!cellInfo.IsValid || !TryFindRowIndex(cellInfo.Item, out var rowIndex) || !TryFindDisplayColumnIndex(cellInfo.Column, out var columnIndex))
         {
+            Log.Debug("[DataGrid] TryGetAutomationCell returning false: cellInfo is invalid or could not find indices");
             return false;
         }
 
@@ -665,8 +763,10 @@ public class DataGrid : MultiSelector
 
     internal bool TrySelectAutomationCell(int rowIndex, int columnIndex, bool addToSelection)
     {
+        Log.Debug("[DataGrid] TrySelectAutomationCell called with rowIndex={RowIndex}, columnIndex={ColumnIndex}, addToSelection={AddToSelection}", rowIndex, columnIndex, addToSelection);
         if (!AllowsCellSelection(SelectionUnit))
         {
+            Log.Debug("[DataGrid] TrySelectAutomationCell returning false: cell selection not allowed");
             return false;
         }
 
@@ -677,19 +777,23 @@ public class DataGrid : MultiSelector
 
     internal bool TryRemoveAutomationCellSelection(int rowIndex, int columnIndex)
     {
+        Log.Debug("[DataGrid] TryRemoveAutomationCellSelection called with rowIndex={RowIndex}, columnIndex={ColumnIndex}", rowIndex, columnIndex);
         if (!AllowsCellSelection(SelectionUnit))
         {
+            Log.Debug("[DataGrid] TryRemoveAutomationCellSelection returning false: cell selection not allowed");
             return false;
         }
 
         if (_state.Selection.AllCellsSelected)
         {
+            Log.Debug("[DataGrid] TryRemoveAutomationCellSelection returning false: all cells selected");
             return false;
         }
 
         var removed = _state.Selection.SelectedCellKeys.Remove(CreateCellSelectionKey(rowIndex, columnIndex));
         if (!removed)
         {
+            Log.Debug("[DataGrid] TryRemoveAutomationCellSelection returning false: key not found");
             return false;
         }
 
@@ -706,18 +810,35 @@ public class DataGrid : MultiSelector
 
     private bool BeginEdit(DataGridEditTriggerSource triggerSource, char? initialText)
     {
+        Log.Debug("[DataGrid] BeginEdit called with triggerSource={TriggerSource}, initialText={InitialText}", triggerSource, initialText);
         EnsureCurrentCellInitialized();
-        if (_state.Edit.IsEditing) { return true; }
+        if (_state.Edit.IsEditing)
+        {
+            Log.Debug("[DataGrid] BeginEdit early return: already editing");
+            return true;
+        }
         var rowIndex = _state.Selection.CurrentRowIndex;
         var columnIndex = _state.Selection.CurrentColumnIndex;
-        if (!TryGetCell(rowIndex, columnIndex, out var row, out var cell, out var columnState) || columnState.Column.IsReadOnly) { return false; }
+        if (!TryGetCell(rowIndex, columnIndex, out var row, out var cell, out var columnState) || columnState.Column.IsReadOnly)
+        {
+            Log.Debug("[DataGrid] BeginEdit early return: TryGetCell failed or column is readOnly");
+            return false;
+        }
 
         var beginningArgs = new DataGridBeginningEditEventArgs(row.Item, rowIndex, columnState.Column, columnIndex, triggerSource);
         BeginningEdit?.Invoke(this, beginningArgs);
-        if (beginningArgs.Cancel) { return false; }
+        if (beginningArgs.Cancel)
+        {
+            Log.Warning("[DataGrid] BeginEdit cancelled by BeginningEdit event");
+            return false;
+        }
 
         var editorElement = columnState.Column.CreateEditingElement(row.Item, this);
-        if (editorElement == null) { return false; }
+        if (editorElement == null)
+        {
+            Log.Warning("[DataGrid] BeginEdit early return: editorElement is null");
+            return false;
+        }
 
         _state.Edit.EditingRowIndex = rowIndex;
         _state.Edit.EditingColumnIndex = columnIndex;
@@ -738,26 +859,49 @@ public class DataGrid : MultiSelector
 
         PreparingCellForEdit?.Invoke(this, new DataGridPreparingCellForEditEventArgs(row.Item, rowIndex, columnState.Column, columnIndex, editorElement));
         CommandManager.InvalidateRequerySuggested();
+        Log.Information("[DataGrid] BeginEdit succeeded: rowIndex={RowIndex}, columnIndex={ColumnIndex}", rowIndex, columnIndex);
         return true;
     }
 
     private bool CommitEditInternal(DataGridEditAction action, bool moveAfterCommit, Keys navigationKey, ModifierKeys modifiers)
     {
-        if (!_state.Edit.IsEditing) { return false; }
+        Log.Debug("[DataGrid] CommitEditInternal called with action={Action}, moveAfterCommit={MoveAfterCommit}, navigationKey={NavigationKey}, modifiers={Modifiers}", action, moveAfterCommit, navigationKey, modifiers);
+        if (!_state.Edit.IsEditing)
+        {
+            Log.Debug("[DataGrid] CommitEditInternal early return: not editing");
+            return false;
+        }
         var rowIndex = _state.Edit.EditingRowIndex;
         var columnIndex = _state.Edit.EditingColumnIndex;
-        if (!TryGetCell(rowIndex, columnIndex, out var row, out var cell, out var columnState)) { EndEditSession(null); return false; }
+        if (!TryGetCell(rowIndex, columnIndex, out var row, out var cell, out var columnState))
+        {
+            Log.Warning("[DataGrid] CommitEditInternal: TryGetCell failed, ending edit session");
+            EndEditSession(null);
+            return false;
+        }
 
         var editor = _state.Edit.ActiveEditorElement!;
         var cellArgs = new DataGridCellEditEndingEventArgs(row.Item, rowIndex, columnState.Column, columnIndex, editor, action);
         CellEditEnding?.Invoke(this, cellArgs);
-        if (cellArgs.Cancel) { return false; }
+        if (cellArgs.Cancel)
+        {
+            Log.Warning("[DataGrid] CommitEditInternal cancelled by CellEditEnding event");
+            return false;
+        }
         var rowArgs = new DataGridRowEditEndingEventArgs(row.Item, rowIndex, action);
         RowEditEnding?.Invoke(this, rowArgs);
-        if (rowArgs.Cancel) { return false; }
+        if (rowArgs.Cancel)
+        {
+            Log.Warning("[DataGrid] CommitEditInternal cancelled by RowEditEnding event");
+            return false;
+        }
 
         var commitSucceeded = action == DataGridEditAction.Cancel || TryCommitEditorValue(editor, row.Item, columnState.Column);
-        if (!commitSucceeded) { return false; }
+        if (!commitSucceeded)
+        {
+            Log.Warning("[DataGrid] CommitEditInternal: TryCommitEditorValue failed");
+            return false;
+        }
 
         cell.EndEdit();
         cell.RefreshContentFromState();
@@ -770,13 +914,16 @@ public class DataGrid : MultiSelector
             else if (navigationKey == Keys.Tab) { _ = MoveCurrentCellByTab((modifiers & ModifierKeys.Shift) != 0 ? -1 : 1); }
         }
 
+        Log.Information("[DataGrid] CommitEditInternal succeeded with action={Action}", action);
         return true;
     }
 
     private bool CommitEditInPlace()
     {
+        Log.Debug("[DataGrid] CommitEditInPlace called");
         if (!_state.Edit.IsEditing)
         {
+            Log.Debug("[DataGrid] CommitEditInPlace early return: not editing");
             return false;
         }
 
@@ -784,6 +931,7 @@ public class DataGrid : MultiSelector
         var columnIndex = _state.Edit.EditingColumnIndex;
         if (!TryGetCell(rowIndex, columnIndex, out var row, out var cell, out var columnState))
         {
+            Log.Warning("[DataGrid] CommitEditInPlace: TryGetCell failed");
             EndEditSession(null);
             return false;
         }
@@ -793,6 +941,7 @@ public class DataGrid : MultiSelector
         CellEditEnding?.Invoke(this, cellArgs);
         if (cellArgs.Cancel)
         {
+            Log.Warning("[DataGrid] CommitEditInPlace cancelled by CellEditEnding event");
             return false;
         }
 
@@ -800,38 +949,46 @@ public class DataGrid : MultiSelector
         RowEditEnding?.Invoke(this, rowArgs);
         if (rowArgs.Cancel)
         {
+            Log.Warning("[DataGrid] CommitEditInPlace cancelled by RowEditEnding event");
             return false;
         }
 
         if (!TryCommitEditorValue(editor, row.Item, columnState.Column))
         {
+            Log.Warning("[DataGrid] CommitEditInPlace: TryCommitEditorValue failed");
             return false;
         }
 
         _state.Edit.OriginalValue = ResolveCellContent(row.Item, columnState.Column);
         cell.RefreshContentFromState();
+        Log.Information("[DataGrid] CommitEditInPlace succeeded");
         return true;
     }
 
     private bool CopySelectionToClipboard()
     {
+        Log.Debug("[DataGrid] CopySelectionToClipboard called, ClipboardCopyMode={ClipboardCopyMode}", ClipboardCopyMode);
         if (ClipboardCopyMode == DataGridClipboardCopyMode.None)
         {
+            Log.Debug("[DataGrid] CopySelectionToClipboard early return: ClipboardCopyMode is None");
             return false;
         }
 
         var payload = BuildClipboardText();
         if (string.IsNullOrEmpty(payload))
         {
+            Log.Debug("[DataGrid] CopySelectionToClipboard early return: payload is empty");
             return false;
         }
 
         TextClipboard.SetText(payload);
+        Log.Information("[DataGrid] CopySelectionToClipboard succeeded");
         return true;
     }
 
     private void RegisterCommandBindings()
     {
+        Log.Debug("[DataGrid] RegisterCommandBindings called");
         CommandBindings.Add(new CommandBinding(BeginEditCommand, (_, args) => ExecuteBeginEditCommand(args), (_, args) => args.CanExecute = CanExecuteBeginEditCommand()));
         CommandBindings.Add(new CommandBinding(CommitEditCommand, (_, args) => ExecuteCommitEditCommand(args), (_, args) => args.CanExecute = CanExecuteCommitEditCommand()));
         CommandBindings.Add(new CommandBinding(CancelEditCommand, (_, _) => CancelEdit(), (_, args) => args.CanExecute = CanExecuteCancelEditCommand()));
@@ -839,16 +996,19 @@ public class DataGrid : MultiSelector
         CommandBindings.Add(new CommandBinding(EditingCommands.Copy, (_, _) => Copy(), (_, args) => args.CanExecute = CanExecuteCopyCommand()));
         CommandBindings.Add(new CommandBinding(EditingCommands.SelectAll, (_, _) => SelectAllCells(), (_, args) => args.CanExecute = CanExecuteSelectAllCommand()));
         CommandBindings.Add(new CommandBinding(SelectAllCommand, (_, _) => SelectAllCells(), (_, args) => args.CanExecute = CanExecuteSelectAllCommand()));
+        Log.Debug("[DataGrid] RegisterCommandBindings completed, CommandBindings.Count={Count}", CommandBindings.Count);
     }
 
     private void RegisterInputBindings()
     {
+        Log.Debug("[DataGrid] RegisterInputBindings called");
         AddKeyBinding(Keys.F2, ModifierKeys.None, BeginEditCommand);
         AddKeyBinding(Keys.Enter, ModifierKeys.None, CommitEditCommand, Keys.Enter);
         AddKeyBinding(Keys.Escape, ModifierKeys.None, CancelEditCommand);
         AddKeyBinding(Keys.Delete, ModifierKeys.None, DeleteCommand);
         AddKeyBinding(Keys.C, ModifierKeys.Control, EditingCommands.Copy);
         AddKeyBinding(Keys.A, ModifierKeys.Control, SelectAllCommand);
+        Log.Debug("[DataGrid] RegisterInputBindings completed, InputBindings.Count={Count}", InputBindings.Count);
     }
 
     private void AddKeyBinding(Keys key, ModifierKeys modifiers, RoutedCommand command, object? parameter = null)
@@ -958,12 +1118,14 @@ public class DataGrid : MultiSelector
 
     private void ExecuteBeginEditCommand(ExecutedRoutedEventArgs args)
     {
+        Log.Debug("[DataGrid] ExecuteBeginEditCommand called with args={Args}", args);
         _ = args;
         _ = BeginEdit();
     }
 
     private void ExecuteCommitEditCommand(ExecutedRoutedEventArgs args)
     {
+        Log.Debug("[DataGrid] ExecuteCommitEditCommand called with args={Args}, Parameter={Parameter}", args, args.Parameter);
         if (args.Parameter is Keys navigationKey && _state.Edit.IsEditing)
         {
             _ = CommitEditInternal(DataGridEditAction.Commit, moveAfterCommit: true, navigationKey, ModifierKeys.None);
@@ -975,12 +1137,15 @@ public class DataGrid : MultiSelector
 
     private void ExecuteDeleteCommand()
     {
+        Log.Debug("[DataGrid] ExecuteDeleteCommand called");
         if (!TryGetMutableItemsSource(out var itemsSource))
         {
+            Log.Debug("[DataGrid] ExecuteDeleteCommand early return: TryGetMutableItemsSource failed");
             return;
         }
 
         var rowIndices = GetRowIndicesPendingDelete();
+        Log.Debug("[DataGrid] ExecuteDeleteCommand: {Count} rows pending delete", rowIndices.Count);
         var deletedAny = false;
         for (var i = 0; i < rowIndices.Count; i++)
         {
@@ -1008,6 +1173,7 @@ public class DataGrid : MultiSelector
 
     private List<int> GetRowIndicesPendingDelete()
     {
+        Log.Debug("[DataGrid] GetRowIndicesPendingDelete called");
         var rowIndices = CreateSelectedRowIndexSet()
             .Where(static rowIndex => rowIndex >= 0)
             .Distinct()
@@ -1019,11 +1185,13 @@ public class DataGrid : MultiSelector
             rowIndices.Add(_state.Selection.CurrentRowIndex);
         }
 
+        Log.Debug("[DataGrid] GetRowIndicesPendingDelete returning {Count} indices", rowIndices.Count);
         return rowIndices;
     }
 
     private bool TryGetMutableItemsSource(out IList itemsSource)
     {
+        Log.Debug("[DataGrid] TryGetMutableItemsSource called");
         itemsSource = null!;
         object? source = ItemsSource;
         if (source is CollectionViewSource collectionViewSource)
@@ -1042,9 +1210,11 @@ public class DataGrid : MultiSelector
         if (source is IList list && !list.IsReadOnly && !list.IsFixedSize)
         {
             itemsSource = list;
+            Log.Debug("[DataGrid] TryGetMutableItemsSource succeeded");
             return true;
         }
 
+        Log.Debug("[DataGrid] TryGetMutableItemsSource failed");
         return false;
     }
 
@@ -1074,14 +1244,18 @@ public class DataGrid : MultiSelector
 
     private bool IsEditableCell(int rowIndex, int displayColumnIndex)
     {
-        return TryGetCell(rowIndex, displayColumnIndex, out _, out _, out var columnState) && !columnState.Column.IsReadOnly;
+        var result = TryGetCell(rowIndex, displayColumnIndex, out _, out _, out var columnState) && !columnState.Column.IsReadOnly;
+        Log.Debug("[DataGrid] IsEditableCell called with rowIndex={RowIndex}, displayColumnIndex={DisplayColumnIndex}, result={Result}", rowIndex, displayColumnIndex, result);
+        return result;
     }
 
     private string BuildClipboardText()
     {
+        Log.Debug("[DataGrid] BuildClipboardText called");
         var displayColumns = GetDisplayColumns();
         if (displayColumns.Count == 0)
         {
+            Log.Debug("[DataGrid] BuildClipboardText early return: no display columns");
             return string.Empty;
         }
 
@@ -1098,6 +1272,7 @@ public class DataGrid : MultiSelector
             .ToList();
         if (rowIndexes.Count == 0)
         {
+            Log.Debug("[DataGrid] BuildClipboardText early return: no row indexes selected");
             return string.Empty;
         }
 
@@ -1116,11 +1291,13 @@ public class DataGrid : MultiSelector
             lines.Add(string.Join('\t', columnIndexes.Select(index => EscapeClipboardCell(ResolveCellContent(item, displayColumns[index].Column)?.ToString() ?? string.Empty))));
         }
 
+        Log.Debug("[DataGrid] BuildClipboardText returning {LineCount} lines", lines.Count);
         return string.Join(Environment.NewLine, lines);
     }
 
     private string BuildClipboardCellText(IReadOnlyList<DataGridColumnState> displayColumns)
     {
+        Log.Debug("[DataGrid] BuildClipboardCellText called");
         var lines = new List<string>();
         List<int> rowIndexes;
         int minColumnIndex;
@@ -1140,6 +1317,7 @@ public class DataGrid : MultiSelector
                 .ToList();
             if (orderedKeys.Count == 0)
             {
+                Log.Debug("[DataGrid] BuildClipboardCellText early return: no ordered keys");
                 return string.Empty;
             }
 
@@ -1174,6 +1352,7 @@ public class DataGrid : MultiSelector
             lines.Add(string.Join('\t', rowValues));
         }
 
+        Log.Debug("[DataGrid] BuildClipboardCellText returning {LineCount} lines", lines.Count);
         return string.Join(Environment.NewLine, lines);
     }
 
@@ -1189,11 +1368,13 @@ public class DataGrid : MultiSelector
 
     private bool TryCommitEditorValue(UIElement editor, object? item, DataGridColumn column)
     {
+        Log.Debug("[DataGrid] TryCommitEditorValue called with column={Column}", column);
         if (editor is TextBox textBox)
         {
             Validation.ClearErrors(textBox, this);
             if (!TryStageEditedValue(item, column.BindingPath, textBox.Text, out var rollbackSnapshot, out var validationMessage))
             {
+                Log.Warning("[DataGrid] TryCommitEditorValue: TryStageEditedValue failed");
                 Validation.SetErrors(textBox, this, [new ValidationError(null, this, validationMessage ?? "Invalid cell value.")]);
                 textBox.SetFocusedFromInput(_isFocusedFromInput);
                 return false;
@@ -1201,20 +1382,24 @@ public class DataGrid : MultiSelector
 
             if (BindingGroup != null && !BindingGroup.CommitEdit())
             {
+                Log.Warning("[DataGrid] TryCommitEditorValue: BindingGroup.CommitEdit failed");
                 rollbackSnapshot.Restore();
                 return false;
             }
         }
 
+        Log.Debug("[DataGrid] TryCommitEditorValue succeeded");
         return true;
     }
 
     private void EndEditSession(DataGridCell? cell)
     {
+        Log.Debug("[DataGrid] EndEditSession called with cell={Cell}", cell?.ToString() ?? "null");
         if (_state.Edit.ActiveEditorElement is TextBox textBox) { textBox.SetFocusedFromInput(false); }
         cell?.EndEdit();
         _state.Edit.Reset();
         SyncRowsHost();
+        Log.Debug("[DataGrid] EndEditSession completed");
     }
 
     private bool ForwardEditorTextInput(char character) => _state.Edit.ActiveEditorElement is TextBox textBox && textBox.HandleTextInputFromInput(character);
@@ -1225,26 +1410,40 @@ public class DataGrid : MultiSelector
 
     private bool MoveCurrentCellByTab(int delta, ModifierKeys modifiers = ModifierKeys.None)
     {
+        Log.Debug("[DataGrid] MoveCurrentCellByTab called with delta={Delta}, modifiers={Modifiers}", delta, modifiers);
         var columnCount = GetDisplayColumns().Count;
-        if (columnCount == 0 || _state.Rows.Count == 0) { return false; }
+        if (columnCount == 0 || _state.Rows.Count == 0)
+        {
+            Log.Debug("[DataGrid] MoveCurrentCellByTab early return: columnCount={ColumnCount}, rowCount={RowCount}", columnCount, _state.Rows.Count);
+            return false;
+        }
         var flatIndex = Math.Clamp((_state.Selection.CurrentRowIndex * columnCount) + _state.Selection.CurrentColumnIndex + delta, 0, (_state.Rows.Count * columnCount) - 1);
-        return MoveCurrentCellTo(flatIndex / columnCount, flatIndex % columnCount, modifiers);
+        var result = MoveCurrentCellTo(flatIndex / columnCount, flatIndex % columnCount, modifiers);
+        Log.Debug("[DataGrid] MoveCurrentCellByTab result: {Result}, targetRow={TargetRow}, targetColumn={TargetColumn}", result, flatIndex / columnCount, flatIndex % columnCount);
+        return result;
     }
 
     private bool MoveCurrentCellTo(int rowIndex, int displayColumnIndex, ModifierKeys modifiers = ModifierKeys.None)
     {
-        if (_state.Rows.Count == 0 || _state.Columns.Count == 0) { return false; }
+        Log.Debug("[DataGrid] MoveCurrentCellTo called with rowIndex={RowIndex}, displayColumnIndex={DisplayColumnIndex}, modifiers={Modifiers}", rowIndex, displayColumnIndex, modifiers);
+        if (_state.Rows.Count == 0 || _state.Columns.Count == 0)
+        {
+            Log.Debug("[DataGrid] MoveCurrentCellTo early return: rows or columns empty");
+            return false;
+        }
         Select(Math.Clamp(rowIndex, 0, _state.Rows.Count - 1), Math.Clamp(displayColumnIndex, 0, _state.Columns.Count - 1), preserveCurrentWhenFullRow: false, modifiers, isKeyboardNavigation: true, rowHeaderPressed: false);
         return true;
     }
 
     private void Select(int rowIndex, int displayColumnIndex, bool preserveCurrentWhenFullRow)
     {
+        Log.Debug("[DataGrid] Select called with rowIndex={RowIndex}, displayColumnIndex={DisplayColumnIndex}, preserveCurrentWhenFullRow={PreserveCurrentWhenFullRow}", rowIndex, displayColumnIndex, preserveCurrentWhenFullRow);
         Select(rowIndex, displayColumnIndex, preserveCurrentWhenFullRow, ModifierKeys.None, isKeyboardNavigation: false, rowHeaderPressed: false);
     }
 
     private void Select(int rowIndex, int displayColumnIndex, bool preserveCurrentWhenFullRow, ModifierKeys modifiers, bool isKeyboardNavigation, bool rowHeaderPressed)
     {
+        Log.Debug("[DataGrid] Select called with rowIndex={RowIndex}, displayColumnIndex={DisplayColumnIndex}, preserveCurrentWhenFullRow={PreserveCurrentWhenFullRow}, modifiers={Modifiers}, isKeyboardNavigation={IsKeyboardNavigation}, rowHeaderPressed={RowHeaderPressed}", rowIndex, displayColumnIndex, preserveCurrentWhenFullRow, modifiers, isKeyboardNavigation, rowHeaderPressed);
         if (AllowsCellSelection(SelectionUnit) && !rowHeaderPressed)
         {
             SelectCell(rowIndex, displayColumnIndex, modifiers, isKeyboardNavigation);
@@ -1256,6 +1455,7 @@ public class DataGrid : MultiSelector
 
     private void SelectRow(int rowIndex, int displayColumnIndex, bool preserveCurrentWhenFullRow, ModifierKeys modifiers, bool isKeyboardNavigation, bool rowHeaderPressed)
     {
+        Log.Debug("[DataGrid] SelectRow called with rowIndex={RowIndex}, displayColumnIndex={DisplayColumnIndex}, preserveCurrentWhenFullRow={PreserveCurrentWhenFullRow}, modifiers={Modifiers}, isKeyboardNavigation={IsKeyboardNavigation}, rowHeaderPressed={RowHeaderPressed}", rowIndex, displayColumnIndex, preserveCurrentWhenFullRow, modifiers, isKeyboardNavigation, rowHeaderPressed);
         var clampedRow = rowIndex >= 0 && rowIndex < _state.Rows.Count ? rowIndex : -1;
         var clampedColumn = displayColumnIndex >= 0 && displayColumnIndex < _state.Columns.Count ? displayColumnIndex : -1;
         ClearExplicitCellSelection();
@@ -1282,10 +1482,12 @@ public class DataGrid : MultiSelector
 
     private void SelectCell(int rowIndex, int displayColumnIndex, ModifierKeys modifiers, bool isKeyboardNavigation)
     {
+        Log.Debug("[DataGrid] SelectCell called with rowIndex={RowIndex}, displayColumnIndex={DisplayColumnIndex}, modifiers={Modifiers}, isKeyboardNavigation={IsKeyboardNavigation}", rowIndex, displayColumnIndex, modifiers, isKeyboardNavigation);
         var clampedRow = rowIndex >= 0 && rowIndex < _state.Rows.Count ? rowIndex : -1;
         var clampedColumn = displayColumnIndex >= 0 && displayColumnIndex < _state.Columns.Count ? displayColumnIndex : -1;
         if (clampedRow < 0 || clampedColumn < 0)
         {
+            Log.Debug("[DataGrid] SelectCell early return: clampedRow={ClampedRow}, clampedColumn={ClampedColumn}", clampedRow, clampedColumn);
             return;
         }
 
@@ -1417,20 +1619,39 @@ public class DataGrid : MultiSelector
 
     private void EnsureCurrentCellInitialized()
     {
-        if (_state.Rows.Count == 0 || _state.Columns.Count == 0) { return; }
-        if (_state.Selection.CurrentRowIndex < 0 || _state.Selection.CurrentRowIndex >= _state.Rows.Count) { _state.Selection.CurrentRowIndex = SelectedRowIndex >= 0 ? SelectedRowIndex : 0; }
-        if (_state.Selection.CurrentColumnIndex < 0 || _state.Selection.CurrentColumnIndex >= _state.Columns.Count) { _state.Selection.CurrentColumnIndex = SelectedColumnIndex >= 0 ? SelectedColumnIndex : 0; }
+        Log.Debug("[DataGrid] EnsureCurrentCellInitialized called");
+        if (_state.Rows.Count == 0 || _state.Columns.Count == 0)
+        {
+            Log.Debug("[DataGrid] EnsureCurrentCellInitialized early return: rows or columns empty");
+            return;
+        }
+        if (_state.Selection.CurrentRowIndex < 0 || _state.Selection.CurrentRowIndex >= _state.Rows.Count)
+        {
+            _state.Selection.CurrentRowIndex = SelectedRowIndex >= 0 ? SelectedRowIndex : 0;
+            Log.Debug("[DataGrid] EnsureCurrentCellInitialized: adjusted CurrentRowIndex to {CurrentRowIndex}", _state.Selection.CurrentRowIndex);
+        }
+        if (_state.Selection.CurrentColumnIndex < 0 || _state.Selection.CurrentColumnIndex >= _state.Columns.Count)
+        {
+            _state.Selection.CurrentColumnIndex = SelectedColumnIndex >= 0 ? SelectedColumnIndex : 0;
+            Log.Debug("[DataGrid] EnsureCurrentCellInitialized: adjusted CurrentColumnIndex to {CurrentColumnIndex}", _state.Selection.CurrentColumnIndex);
+        }
     }
 
     private void EnsureCurrentCellVisible()
     {
-        if (_state.Selection.CurrentRowIndex < 0 || _state.Selection.CurrentColumnIndex < 0) { return; }
+        Log.Debug("[DataGrid] EnsureCurrentCellVisible called");
+        if (_state.Selection.CurrentRowIndex < 0 || _state.Selection.CurrentColumnIndex < 0)
+        {
+            Log.Debug("[DataGrid] EnsureCurrentCellVisible early return: current row or column index is negative");
+            return;
+        }
         EnsureRowVisible(_state.Selection.CurrentRowIndex);
         EnsureColumnVisible(_state.Selection.CurrentColumnIndex);
     }
 
     private void EnsureRowVisible(int rowIndex)
     {
+        Log.Debug("[DataGrid] EnsureRowVisible called with rowIndex={RowIndex}", rowIndex);
         if (TryGetRealizedRowViewportDelta(rowIndex, out var delta))
         {
             if (delta < 0f)
@@ -1456,8 +1677,13 @@ public class DataGrid : MultiSelector
 
     private void EnsureColumnVisible(int displayColumnIndex)
     {
+        Log.Debug("[DataGrid] EnsureColumnVisible called with displayColumnIndex={DisplayColumnIndex}", displayColumnIndex);
         var displayColumns = GetDisplayColumns();
-        if (displayColumnIndex < 0 || displayColumnIndex >= displayColumns.Count || displayColumnIndex < FrozenColumnCount) { return; }
+        if (displayColumnIndex < 0 || displayColumnIndex >= displayColumns.Count || displayColumnIndex < FrozenColumnCount)
+        {
+            Log.Debug("[DataGrid] EnsureColumnVisible early return: displayColumnIndex={DisplayColumnIndex}, FrozenColumnCount={FrozenColumnCount}", displayColumnIndex, FrozenColumnCount);
+            return;
+        }
         var cellLeft = 0f;
         for (var i = 0; i < displayColumnIndex; i++) { cellLeft += displayColumns[i].Width; }
         var cellRight = cellLeft + displayColumns[displayColumnIndex].Width;
@@ -1477,6 +1703,7 @@ public class DataGrid : MultiSelector
 
     private void RefreshGridState(bool refreshColumns, bool invalidateMeasure = true)
     {
+        Log.Debug("[DataGrid] RefreshGridState called with refreshColumns={RefreshColumns}, invalidateMeasure={InvalidateMeasure}", refreshColumns, invalidateMeasure);
         var previousCurrentCell = GetCurrentCellInfo();
         var previousSelectedCells = AllowsCellSelection(SelectionUnit)
             ? BuildSelectedCellsSnapshot()
@@ -1507,6 +1734,7 @@ public class DataGrid : MultiSelector
         }
         InvalidateArrange();
         InvalidateVisual();
+        Log.Debug("[DataGrid] RefreshGridState completed");
     }
 
     private void RestoreSelectionAfterRowRefresh(DataGridCellInfo previousCurrentCell, IReadOnlyList<DataGridCellInfo> previousSelectedCells, bool previousAllCellsSelected)
@@ -1729,6 +1957,7 @@ public class DataGrid : MultiSelector
 
     private void OnColumnsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        Log.Debug("[DataGrid] OnColumnsChanged called with action={Action}", e.Action);
         _ = sender;
         _ = e;
         _valueReaderCache.Clear();
@@ -1738,23 +1967,41 @@ public class DataGrid : MultiSelector
 
     private void OnColumnHeaderClick(object? sender, RoutedSimpleEventArgs e)
     {
+        Log.Debug("[DataGrid] OnColumnHeaderClick called");
         _ = e;
-        if (sender is DataGridColumnHeader header) { SortByDisplayColumnIndex(header.ColumnIndex, ModifierKeys.None); }
+        if (sender is DataGridColumnHeader header)
+        {
+            SortByDisplayColumnIndex(header.ColumnIndex, ModifierKeys.None);
+        }
     }
 
     private void SortByDisplayColumnIndex(int displayIndex, ModifierKeys modifiers)
     {
-        if (!CanUserSortColumns) { return; }
+        Log.Debug("[DataGrid] SortByDisplayColumnIndex called with displayIndex={DisplayIndex}, modifiers={Modifiers}", displayIndex, modifiers);
+        if (!CanUserSortColumns)
+        {
+            Log.Debug("[DataGrid] SortByDisplayColumnIndex early return: CanUserSortColumns is false");
+            return;
+        }
         var displayColumns = GetDisplayColumns();
-        if (displayIndex < 0 || displayIndex >= displayColumns.Count) { return; }
+        if (displayIndex < 0 || displayIndex >= displayColumns.Count)
+        {
+            Log.Debug("[DataGrid] SortByDisplayColumnIndex early return: displayIndex out of range");
+            return;
+        }
         var columnState = displayColumns[displayIndex];
-        if (!columnState.Column.CanUserSort) { return; }
+        if (!columnState.Column.CanUserSort)
+        {
+            Log.Debug("[DataGrid] SortByDisplayColumnIndex early return: column.CanUserSort is false");
+            return;
+        }
         var nextSortDirection = columnState.SortDirection switch
         {
             DataGridSortDirection.None => DataGridSortDirection.Ascending,
             DataGridSortDirection.Ascending => DataGridSortDirection.Descending,
             _ => DataGridSortDirection.None
         };
+        Log.Debug("[DataGrid] SortByDisplayColumnIndex: changing sort direction to {SortDirection}", nextSortDirection);
         ApplySortToItemsSourceView(columnState, nextSortDirection, (modifiers & ModifierKeys.Shift) != 0);
         SyncColumnStateSortDirectionsFromView();
         SyncHeaderSortDirections();
@@ -2028,13 +2275,16 @@ public class DataGrid : MultiSelector
 
     private bool SelectAllRows()
     {
+        Log.Debug("[DataGrid] SelectAllRows called");
         if (SelectionMode == DataGridSelectionMode.Single || _state.Rows.Count == 0)
         {
+            Log.Debug("[DataGrid] SelectAllRows early return: SelectionMode={SelectionMode}, rowCount={RowCount}", SelectionMode, _state.Rows.Count);
             return false;
         }
 
         if (AllowsCellSelection(SelectionUnit))
         {
+            Log.Debug("[DataGrid] SelectAllRows: using cell selection");
             ClearSelectorRowSelection();
             ClearExplicitCellSelection();
             _state.Selection.AllCellsSelected = true;
@@ -2089,8 +2339,10 @@ public class DataGrid : MultiSelector
 
     private bool SelectAllItems()
     {
+        Log.Debug("[DataGrid] SelectAllItems called");
         if (_state.Rows.Count == 0)
         {
+            Log.Debug("[DataGrid] SelectAllItems early return: rowCount=0");
             return false;
         }
 
@@ -2148,6 +2400,7 @@ public class DataGrid : MultiSelector
 
     private void UnselectAllItems()
     {
+        Log.Debug("[DataGrid] UnselectAllItems called");
         ClearSelectorRowSelection();
         _state.Selection.SelectedRowIndex = -1;
         if (!AllowsCellSelection(SelectionUnit) && _state.Selection.SelectedCellKeys.Count == 0 && !_state.Selection.AllCellsSelected)
@@ -2163,6 +2416,7 @@ public class DataGrid : MultiSelector
 
     private void ClearAllSelection()
     {
+        Log.Debug("[DataGrid] ClearAllSelection called");
         ClearSelectorRowSelection();
         ClearExplicitCellSelection();
         _state.Selection.SelectedRowIndex = -1;
@@ -2228,13 +2482,16 @@ public class DataGrid : MultiSelector
 
     private void SetCurrentCell(DataGridCellInfo cellInfo)
     {
+        Log.Debug("[DataGrid] SetCurrentCell called with cellInfo={CellInfo}, IsValid={IsValid}", cellInfo, cellInfo.IsValid);
         if (!cellInfo.IsValid)
         {
+            Log.Debug("[DataGrid] SetCurrentCell early return: cellInfo is not valid");
             return;
         }
 
         if (!TryFindRowIndex(cellInfo.Item, out var rowIndex) || !TryFindDisplayColumnIndex(cellInfo.Column, out var displayColumnIndex))
         {
+            Log.Debug("[DataGrid] SetCurrentCell early return: could not find row or column index");
             return;
         }
 
@@ -2252,6 +2509,7 @@ public class DataGrid : MultiSelector
 
     private void OnSelectionUnitChanged()
     {
+        Log.Debug("[DataGrid] OnSelectionUnitChanged called with SelectionUnit={SelectionUnit}", SelectionUnit);
         if (SelectionUnit == DataGridSelectionUnit.Cell && SelectedIndices.Count > 0)
         {
             ClearSelectorRowSelection();
@@ -2282,8 +2540,10 @@ public class DataGrid : MultiSelector
 
     private void UpdateObservedCurrentItemViewSubscription()
     {
+        Log.Debug("[DataGrid] UpdateObservedCurrentItemViewSubscription called");
         if (ReferenceEquals(_observedCurrentItemView, ItemsSourceView))
         {
+            Log.Debug("[DataGrid] UpdateObservedCurrentItemViewSubscription early return: same view");
             return;
         }
 
@@ -2301,6 +2561,7 @@ public class DataGrid : MultiSelector
 
     private void OnItemsSourceViewCurrentChanged(object? sender, EventArgs e)
     {
+        Log.Debug("[DataGrid] OnItemsSourceViewCurrentChanged called");
         _ = sender;
         _ = e;
         PullCurrentRowFromCurrentItem();
@@ -2308,8 +2569,10 @@ public class DataGrid : MultiSelector
 
     private void SyncCurrentItemFromCurrentRow()
     {
+        Log.Debug("[DataGrid] SyncCurrentItemFromCurrentRow called");
         if (!IsSynchronizedWithCurrentItem || _isSynchronizingCurrentItem || ItemsSourceView == null)
         {
+            Log.Debug("[DataGrid] SyncCurrentItemFromCurrentRow early return: IsSynchronizedWithCurrentItem={IsSynchronizedWithCurrentItem}, _isSynchronizingCurrentItem={IsSynchronizing}, ItemsSourceView={View}", IsSynchronizedWithCurrentItem, _isSynchronizingCurrentItem, ItemsSourceView != null);
             return;
         }
 
@@ -2319,10 +2582,12 @@ public class DataGrid : MultiSelector
             var currentItem = GetCurrentItem();
             if (currentItem == null)
             {
+                Log.Debug("[DataGrid] SyncCurrentItemFromCurrentRow: moving to position -1");
                 _ = ItemsSourceView.MoveCurrentToPosition(-1);
             }
             else
             {
+                Log.Debug("[DataGrid] SyncCurrentItemFromCurrentRow: moving to currentItem");
                 _ = ItemsSourceView.MoveCurrentTo(currentItem);
             }
         }
@@ -2334,13 +2599,16 @@ public class DataGrid : MultiSelector
 
     private void PullCurrentRowFromCurrentItem()
     {
+        Log.Debug("[DataGrid] PullCurrentRowFromCurrentItem called");
         if (!IsSynchronizedWithCurrentItem || _isSynchronizingCurrentItem || ItemsSourceView?.CurrentItem == null)
         {
+            Log.Debug("[DataGrid] PullCurrentRowFromCurrentItem early return");
             return;
         }
 
         if (!TryFindRowIndex(ItemsSourceView.CurrentItem, out var rowIndex))
         {
+            Log.Debug("[DataGrid] PullCurrentRowFromCurrentItem: could not find row index");
             return;
         }
 
@@ -2611,12 +2879,14 @@ public class DataGrid : MultiSelector
 
     private void ClearExplicitCellSelection()
     {
+        Log.Debug("[DataGrid] ClearExplicitCellSelection called");
         _state.Selection.SelectedCellKeys.Clear();
         _state.Selection.AllCellsSelected = false;
     }
 
     private void ClearSelectorRowSelection()
     {
+        Log.Debug("[DataGrid] ClearSelectorRowSelection called");
         _isApplyingSelectorSelection = true;
         try
         {
@@ -2630,11 +2900,13 @@ public class DataGrid : MultiSelector
 
     private void AddSelectedCell(int rowIndex, int columnIndex)
     {
+        Log.Debug("[DataGrid] AddSelectedCell called with rowIndex={RowIndex}, columnIndex={ColumnIndex}", rowIndex, columnIndex);
         _state.Selection.SelectedCellKeys.Add(CreateCellSelectionKey(rowIndex, columnIndex));
     }
 
     private void ToggleSelectedCell(int rowIndex, int columnIndex)
     {
+        Log.Debug("[DataGrid] ToggleSelectedCell called with rowIndex={RowIndex}, columnIndex={ColumnIndex}", rowIndex, columnIndex);
         var key = CreateCellSelectionKey(rowIndex, columnIndex);
         if (!_state.Selection.SelectedCellKeys.Remove(key))
         {
@@ -2644,6 +2916,7 @@ public class DataGrid : MultiSelector
 
     private void AddSelectedCellRectangle(int anchorRowIndex, int anchorColumnIndex, int rowIndex, int columnIndex)
     {
+        Log.Debug("[DataGrid] AddSelectedCellRectangle called with anchorRowIndex={AnchorRowIndex}, anchorColumnIndex={AnchorColumnIndex}, rowIndex={RowIndex}, columnIndex={ColumnIndex}", anchorRowIndex, anchorColumnIndex, rowIndex, columnIndex);
         var lowerRow = Math.Min(anchorRowIndex, rowIndex);
         var upperRow = Math.Max(anchorRowIndex, rowIndex);
         var lowerColumn = Math.Min(anchorColumnIndex, columnIndex);
@@ -2665,6 +2938,7 @@ public class DataGrid : MultiSelector
 
     private void SyncObservedItems()
     {
+        Log.Debug("[DataGrid] SyncObservedItems called");
         var nextCounts = new Dictionary<INotifyPropertyChanged, int>();
         for (var i = 0; i < _state.Rows.Count; i++)
         {
@@ -2677,10 +2951,12 @@ public class DataGrid : MultiSelector
         foreach (var entry in nextCounts) { if (!_observedItems.ContainsKey(entry.Key)) { entry.Key.PropertyChanged += OnObservedItemPropertyChanged; } }
         _observedItems.Clear();
         foreach (var entry in nextCounts) { _observedItems[entry.Key] = entry.Value; }
+        Log.Debug("[DataGrid] SyncObservedItems completed: observing {Count} items", _observedItems.Count);
     }
 
     private void OnObservedItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        Log.Debug("[DataGrid] OnObservedItemPropertyChanged called with propertyName={PropertyName}", e.PropertyName);
         _ = e;
         if (sender == null) { return; }
         var rows = RowsForTesting;
@@ -2689,16 +2965,26 @@ public class DataGrid : MultiSelector
 
     private bool TryGetCell(int rowIndex, int columnIndex, out DataGridRow row, out DataGridCell cell, out DataGridColumnState columnState)
     {
+        Log.Debug("[DataGrid] TryGetCell called with rowIndex={RowIndex}, columnIndex={ColumnIndex}", rowIndex, columnIndex);
         row = null!;
         cell = null!;
         columnState = null!;
         var rows = RowsForTesting;
         var displayColumns = GetDisplayColumns();
-        if (rowIndex < 0 || rowIndex >= rows.Count || columnIndex < 0 || columnIndex >= displayColumns.Count) { return false; }
+        if (rowIndex < 0 || rowIndex >= rows.Count || columnIndex < 0 || columnIndex >= displayColumns.Count)
+        {
+            Log.Debug("[DataGrid] TryGetCell returning false: index out of range");
+            return false;
+        }
         row = rows[rowIndex];
-        if (columnIndex >= row.Cells.Count) { return false; }
+        if (columnIndex >= row.Cells.Count)
+        {
+            Log.Debug("[DataGrid] TryGetCell returning false: columnIndex >= row.Cells.Count");
+            return false;
+        }
         cell = row.Cells[columnIndex];
         columnState = displayColumns[columnIndex];
+        Log.Debug("[DataGrid] TryGetCell returning true");
         return true;
     }
 
@@ -2743,6 +3029,7 @@ public class DataGrid : MultiSelector
 
     private bool TryResolveGridTarget(UIElement target, out DataGridRow? row, out DataGridCell? cell, out DataGridColumnHeader? header)
     {
+        Log.Debug("[DataGrid] TryResolveGridTarget called");
         row = null; cell = null; header = null;
         for (var current = target; current != null; current = current.VisualParent ?? current.LogicalParent)
         {
@@ -2757,9 +3044,11 @@ public class DataGrid : MultiSelector
 
     private bool IsWithinActiveEditor(UIElement target)
     {
+        Log.Debug("[DataGrid] IsWithinActiveEditor called");
         var editor = _state.Edit.ActiveEditorElement;
         if (editor == null)
         {
+            Log.Debug("[DataGrid] IsWithinActiveEditor returning false: editor is null");
             return false;
         }
 
@@ -2767,6 +3056,7 @@ public class DataGrid : MultiSelector
         {
             if (ReferenceEquals(current, editor))
             {
+                Log.Debug("[DataGrid] IsWithinActiveEditor returning true: found editor in parent chain");
                 return true;
             }
         }
@@ -2776,12 +3066,27 @@ public class DataGrid : MultiSelector
 
     private bool TryStartHeaderResize(int displayIndex, Vector2 pointerPosition)
     {
-        if (!CanUserResizeColumns || displayIndex < 0 || displayIndex >= _headersPresenter.Headers.Count) { return false; }
+        Log.Debug("[DataGrid] TryStartHeaderResize called with displayIndex={DisplayIndex}, pointerPosition={PointerPosition}", displayIndex, pointerPosition);
+        if (!CanUserResizeColumns || displayIndex < 0 || displayIndex >= _headersPresenter.Headers.Count)
+        {
+            Log.Debug("[DataGrid] TryStartHeaderResize returning false: CanUserResizeColumns={CanUserResizeColumns}", CanUserResizeColumns);
+            return false;
+        }
         var column = GetDisplayColumns()[displayIndex].Column;
-        if (!column.CanUserResize) { return false; }
+        if (!column.CanUserResize)
+        {
+            Log.Debug("[DataGrid] TryStartHeaderResize returning false: column.CanUserResize is false");
+            return false;
+        }
         var slot = _headersPresenter.Headers[displayIndex].LayoutSlot;
-        if (pointerPosition.X < slot.X + slot.Width - HeaderResizeGripWidth || pointerPosition.X > slot.X + slot.Width + 1f) { return false; }
-        _isResizingColumn = true; _resizeColumnDisplayIndex = displayIndex; _resizeStartPointerX = pointerPosition.X; _resizeStartWidth = GetDisplayColumns()[displayIndex].Width; ResetHeaderDragState(); return true;
+        if (pointerPosition.X < slot.X + slot.Width - HeaderResizeGripWidth || pointerPosition.X > slot.X + slot.Width + 1f)
+        {
+            Log.Debug("[DataGrid] TryStartHeaderResize returning false: pointer not in resize grip area");
+            return false;
+        }
+        _isResizingColumn = true; _resizeColumnDisplayIndex = displayIndex; _resizeStartPointerX = pointerPosition.X; _resizeStartWidth = GetDisplayColumns()[displayIndex].Width; ResetHeaderDragState();
+        Log.Debug("[DataGrid] TryStartHeaderResize returning true: started resize");
+        return true;
     }
 
     private bool CanDisplayColumnReorder(int displayIndex)
@@ -2792,8 +3097,13 @@ public class DataGrid : MultiSelector
 
     private void SetDisplayColumnWidth(int displayIndex, float width)
     {
+        Log.Debug("[DataGrid] SetDisplayColumnWidth called with displayIndex={DisplayIndex}, width={Width}", displayIndex, width);
         var displayColumns = GetDisplayColumns();
-        if (displayIndex < 0 || displayIndex >= displayColumns.Count) { return; }
+        if (displayIndex < 0 || displayIndex >= displayColumns.Count)
+        {
+            Log.Debug("[DataGrid] SetDisplayColumnWidth early return: index out of range");
+            return;
+        }
         var state = displayColumns[displayIndex];
         var resolvedWidth = MathF.Max(state.Column.MinWidth, width);
         state.Width = resolvedWidth;
@@ -2803,14 +3113,20 @@ public class DataGrid : MultiSelector
 
     private int ResolveHeaderDisplayIndexAtPointer(Vector2 pointerPosition)
     {
+        Log.Debug("[DataGrid] ResolveHeaderDisplayIndexAtPointer called with pointerPosition={PointerPosition}", pointerPosition);
         for (var i = 0; i < _headersPresenter.Headers.Count; i++) { if (_headersPresenter.Headers[i].HitTest(pointerPosition)) { return i; } }
         return -1;
     }
 
     private void MoveDisplayColumn(int sourceDisplayIndex, int targetDisplayIndex)
     {
+        Log.Debug("[DataGrid] MoveDisplayColumn called with sourceDisplayIndex={SourceDisplayIndex}, targetDisplayIndex={TargetDisplayIndex}", sourceDisplayIndex, targetDisplayIndex);
         var displayColumns = GetDisplayColumns().ToList();
-        if (sourceDisplayIndex < 0 || sourceDisplayIndex >= displayColumns.Count || targetDisplayIndex < 0 || targetDisplayIndex >= displayColumns.Count) { return; }
+        if (sourceDisplayIndex < 0 || sourceDisplayIndex >= displayColumns.Count || targetDisplayIndex < 0 || targetDisplayIndex >= displayColumns.Count)
+        {
+            Log.Debug("[DataGrid] MoveDisplayColumn early return: index out of range");
+            return;
+        }
         var moved = displayColumns[sourceDisplayIndex];
         displayColumns.RemoveAt(sourceDisplayIndex);
         displayColumns.Insert(targetDisplayIndex, moved);
@@ -2820,6 +3136,7 @@ public class DataGrid : MultiSelector
         _rowsPresenter.ReorderColumns(this, _state.Rows, GetDisplayColumns());
         InvalidateArrange();
         InvalidateVisual();
+        Log.Debug("[DataGrid] MoveDisplayColumn completed");
     }
 
     private void EnsureColumnStatesCurrent()
@@ -2849,9 +3166,11 @@ public class DataGrid : MultiSelector
     private bool IsEditableDisplayColumn(int displayColumnIndex)
     {
         var displayColumns = GetDisplayColumns();
-        return displayColumnIndex >= 0 &&
+        var result = displayColumnIndex >= 0 &&
                displayColumnIndex < displayColumns.Count &&
                !displayColumns[displayColumnIndex].Column.IsReadOnly;
+        Log.Debug("[DataGrid] IsEditableDisplayColumn called with displayColumnIndex={DisplayColumnIndex}, result={Result}", displayColumnIndex, result);
+        return result;
     }
 
     private bool IsRepeatedPointerPress(int rowIndex, int columnIndex)
@@ -2900,11 +3219,13 @@ public class DataGrid : MultiSelector
 
     private static bool TryStageEditedValue(object? item, string path, string text, out DataGridEditRollbackSnapshot rollbackSnapshot, out string? validationMessage)
     {
+        Log.Debug("[DataGrid] TryStageEditedValue called with path={Path}, text={Text}", path, text);
         rollbackSnapshot = DataGridEditRollbackSnapshot.Empty;
         validationMessage = null;
         if (item == null || string.IsNullOrWhiteSpace(path))
         {
             validationMessage = "The edited cell does not map to a writable binding path.";
+            Log.Warning("[DataGrid] TryStageEditedValue failed: {ValidationMessage}", validationMessage);
             return false;
         }
 
@@ -2915,6 +3236,7 @@ public class DataGrid : MultiSelector
             if (current == null)
             {
                 validationMessage = "The edited cell binding path resolved to null before the target property.";
+                Log.Warning("[DataGrid] TryStageEditedValue failed: {ValidationMessage}", validationMessage);
                 return false;
             }
 
@@ -2922,6 +3244,7 @@ public class DataGrid : MultiSelector
             if (navigation == null)
             {
                 validationMessage = $"Property '{segments[i]}' was not found while resolving the edited cell path.";
+                Log.Warning("[DataGrid] TryStageEditedValue failed: {ValidationMessage}", validationMessage);
                 return false;
             }
 
@@ -2931,6 +3254,7 @@ public class DataGrid : MultiSelector
         if (current == null)
         {
             validationMessage = "The edited cell binding path resolved to a null target.";
+            Log.Warning("[DataGrid] TryStageEditedValue failed: {ValidationMessage}", validationMessage);
             return false;
         }
 
@@ -2938,22 +3262,26 @@ public class DataGrid : MultiSelector
         if (leaf == null || !leaf.CanWrite)
         {
             validationMessage = $"Property '{segments[^1]}' is not writable.";
+            Log.Warning("[DataGrid] TryStageEditedValue failed: {ValidationMessage}", validationMessage);
             return false;
         }
 
         if (!TryConvertEditorText(text, leaf.PropertyType, out var converted))
         {
             validationMessage = $"'{text}' is not a valid value for {leaf.PropertyType.Name}.";
+            Log.Warning("[DataGrid] TryStageEditedValue failed: {ValidationMessage}", validationMessage);
             return false;
         }
 
         rollbackSnapshot = new DataGridEditRollbackSnapshot(current, leaf, leaf.GetValue(current));
         leaf.SetValue(current, converted);
+        Log.Debug("[DataGrid] TryStageEditedValue succeeded");
         return true;
     }
 
     private static bool TryConvertEditorText(string text, Type propertyType, out object? converted)
     {
+        Log.Debug("[DataGrid] TryConvertEditorText called with text={Text}, propertyType={PropertyType}", text, propertyType);
         var targetType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
         try
         {
@@ -2978,8 +3306,9 @@ public class DataGrid : MultiSelector
             converted = Convert.ChangeType(text, targetType);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warning("[DataGrid] TryConvertEditorText failed: {Exception}", ex.Message);
             converted = null;
             return false;
         }

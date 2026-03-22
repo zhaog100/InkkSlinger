@@ -1,11 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 public sealed class MultiBinding : BindingBase
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<MultiBinding>();
+
+    public MultiBinding()
+    {
+        Log.Debug("[MultiBinding] Constructor entered");
+        Log.Debug("[MultiBinding] Constructor exiting");
+    }
+
     public IList<Binding> Bindings { get; } = new List<Binding>();
 
     public IMultiValueConverter? Converter { get; set; }

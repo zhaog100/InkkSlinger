@@ -1,16 +1,65 @@
+using InkkSlinger.Logging;
 using Microsoft.Xna.Framework;
 
 namespace InkkSlinger;
 
 public sealed class InputDispatchState
 {
-    public UIElement? FocusedElement { get; set; }
+    private static readonly Serilog.ILogger Log = Logger.GetFor<InputDispatchState>();
 
-    public UIElement? HoveredElement { get; set; }
+    public UIElement? FocusedElement
+    {
+        get => _focusedElement;
+        set
+        {
+            Log.Debug("[InputDispatchState] FocusedElement changing from {OldFocusedElement} to {NewFocusedElement}", _focusedElement, value);
+            _focusedElement = value;
+        }
+    }
 
-    public UIElement? CapturedPointerElement { get; set; }
+    public UIElement? HoveredElement
+    {
+        get => _hoveredElement;
+        set
+        {
+            Log.Debug("[InputDispatchState] HoveredElement changing from {OldHoveredElement} to {NewHoveredElement}", _hoveredElement, value);
+            _hoveredElement = value;
+        }
+    }
 
-    public Vector2 LastPointerPosition { get; set; }
+    public UIElement? CapturedPointerElement
+    {
+        get => _capturedPointerElement;
+        set
+        {
+            Log.Debug("[InputDispatchState] CapturedPointerElement changing from {OldCapturedPointerElement} to {NewCapturedPointerElement}", _capturedPointerElement, value);
+            _capturedPointerElement = value;
+        }
+    }
 
-    public ModifierKeys CurrentModifiers { get; set; }
+    public Vector2 LastPointerPosition
+    {
+        get => _lastPointerPosition;
+        set
+        {
+            Log.Debug("[InputDispatchState] LastPointerPosition changing from {OldLastPointerPosition} to {NewLastPointerPosition}", _lastPointerPosition, value);
+            _lastPointerPosition = value;
+        }
+    }
+
+    public ModifierKeys CurrentModifiers
+    {
+        get => _currentModifiers;
+        set
+        {
+            Log.Debug("[InputDispatchState] CurrentModifiers changing from {OldCurrentModifiers} to {NewCurrentModifiers}", _currentModifiers, value);
+            _currentModifiers = value;
+        }
+    }
+
+    private UIElement? _focusedElement;
+    private UIElement? _hoveredElement;
+    private UIElement? _capturedPointerElement;
+    private Vector2 _lastPointerPosition;
+    private ModifierKeys _currentModifiers;
 }

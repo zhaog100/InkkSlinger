@@ -1,3 +1,5 @@
+using InkkSlinger.Logging;
+
 namespace InkkSlinger;
 
 public enum Visibility
@@ -6,4 +8,3 @@ public enum Visibility
     Hidden,
     Collapsed
 }
-

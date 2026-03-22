@@ -1,7 +1,11 @@
+using InkkSlinger.Logging;
+
 namespace InkkSlinger;
 
 public class TabItem : ContentControl
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<TabItem>();
+
     public static readonly DependencyProperty HeaderProperty =
         DependencyProperty.Register(
             nameof(Header),
@@ -18,13 +22,35 @@ public class TabItem : ContentControl
 
     public string Header
     {
-        get => GetValue<string>(HeaderProperty) ?? string.Empty;
-        set => SetValue(HeaderProperty, value);
+        get
+        {
+            Log.Debug("[TabItem] Header getter called");
+            var value = GetValue<string>(HeaderProperty) ?? string.Empty;
+            Log.Debug("[TabItem] Header getter returning value={Value}", value);
+            return value;
+        }
+        set
+        {
+            Log.Debug("[TabItem] Header setter called with value={Value}", value);
+            SetValue(HeaderProperty, value);
+            Log.Debug("[TabItem] Header setter completed");
+        }
     }
 
     public new bool IsSelected
     {
-        get => GetValue<bool>(IsSelectedProperty);
-        set => SetValue(IsSelectedProperty, value);
+        get
+        {
+            Log.Debug("[TabItem] IsSelected getter called");
+            var value = GetValue<bool>(IsSelectedProperty);
+            Log.Debug("[TabItem] IsSelected getter returning value={Value}", value);
+            return value;
+        }
+        set
+        {
+            Log.Debug("[TabItem] IsSelected setter called with value={Value}", value);
+            SetValue(IsSelectedProperty, value);
+            Log.Debug("[TabItem] IsSelected setter completed");
+        }
     }
 }

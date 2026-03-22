@@ -8,6 +8,7 @@ using Microsoft.Xna.Framework.Input;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Collections.Immutable;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
@@ -267,14 +268,18 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
     private static readonly ImmutableHashSet<string> RichGuardedFragmentCommands =
         ImmutableHashSet.Create(StringComparer.Ordinal, "EnterParagraphBreak", "InsertTextStyled", "InsertText");
 
+    private static readonly Serilog.ILogger Log = Logger.GetFor<RichTextBox>();
+
     public RichTextBox()
     {
+        Log.Debug("[RichTextBox] RichTextBox constructor entered");
         SetValue(DocumentProperty, CreateDefaultDocument());
         _lastDocumentRichness = CaptureDocumentRichness(Document);
         _undoManager.IsUndoEnabled = IsUndoEnabled;
         _undoManager.UndoLimit = UndoLimit;
         RegisterEditingCommandBindings();
         RegisterEditingInputBindings();
+        Log.Information("[RichTextBox] RichTextBox initialized with document blocks={BlockCount}", Document.Blocks.Count);
     }
 
     public event EventHandler<RoutedSimpleEventArgs> DocumentChanged
@@ -497,99 +502,154 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     public void Undo()
     {
+        Log.Debug("[RichTextBox] Undo called, canUndo={CanUndo}", CanUndo);
         ExecuteUndo();
     }
 
     public void Redo()
     {
+        Log.Debug("[RichTextBox] Redo called, canRedo={CanRedo}", CanRedo);
         ExecuteRedo();
     }
 
     public void Copy()
     {
+        Log.Debug("[RichTextBox] Copy called, selectionLength={SelectionLength}", SelectionLength);
         ExecuteCopy();
     }
 
     public void Cut()
     {
+        Log.Debug("[RichTextBox] Cut called, selectionLength={SelectionLength}, isReadOnly={IsReadOnly}", SelectionLength, IsReadOnly);
         ExecuteCut();
     }
 
     public void Paste()
     {
+        Log.Debug("[RichTextBox] Paste called, isReadOnly={IsReadOnly}", IsReadOnly);
         ExecutePaste();
     }
 
     public bool CanLoad(string dataFormat)
     {
-        return IsSupportedDataFormat(dataFormat);
+        var result = IsSupportedDataFormat(dataFormat);
+        Log.Debug("[RichTextBox] CanLoad dataFormat={DataFormat} returning {Result}", dataFormat, result);
+        return result;
     }
 
     public bool CanSave(string dataFormat)
     {
-        return IsSupportedDataFormat(dataFormat);
+        var result = IsSupportedDataFormat(dataFormat);
+        Log.Debug("[RichTextBox] CanSave dataFormat={DataFormat} returning {Result}", dataFormat, result);
+        return result;
     }
 
     public void Load(Stream stream, string dataFormat)
     {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (!CanLoad(dataFormat))
+        Log.Information("[RichTextBox] Load started with dataFormat={DataFormat}", dataFormat);
+        try
         {
-            throw new NotSupportedException($"RichTextBox does not support loading format '{dataFormat}'.");
-        }
+            ArgumentNullException.ThrowIfNull(stream);
+            if (!CanLoad(dataFormat))
+            {
+                Log.Error("[RichTextBox] Load failed - unsupported format {DataFormat}", dataFormat);
+                throw new NotSupportedException($"RichTextBox does not support loading format '{dataFormat}'.");
+            }
 
-        var payload = ReadStreamPayload(stream);
-        var document = DeserializeDocumentPayload(payload, dataFormat);
-        ApplyLoadedDocument(document, "LoadDocument");
+            var payload = ReadStreamPayload(stream);
+            var document = DeserializeDocumentPayload(payload, dataFormat);
+            ApplyLoadedDocument(document, "LoadDocument");
+            Log.Information("[RichTextBox] Load completed successfully");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[RichTextBox] Load failed with exception");
+            throw;
+        }
     }
 
     public void Save(Stream stream, string dataFormat)
     {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (!CanSave(dataFormat))
+        Log.Information("[RichTextBox] Save started with dataFormat={DataFormat}", dataFormat);
+        try
         {
-            throw new NotSupportedException($"RichTextBox does not support saving format '{dataFormat}'.");
-        }
+            ArgumentNullException.ThrowIfNull(stream);
+            if (!CanSave(dataFormat))
+            {
+                Log.Error("[RichTextBox] Save failed - unsupported format {DataFormat}", dataFormat);
+                throw new NotSupportedException($"RichTextBox does not support saving format '{dataFormat}'.");
+            }
 
-        var payload = SerializeDocumentPayload(Document, dataFormat);
-        WriteStreamPayload(stream, payload);
+            var payload = SerializeDocumentPayload(Document, dataFormat);
+            WriteStreamPayload(stream, payload);
+            Log.Information("[RichTextBox] Save completed successfully");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[RichTextBox] Save failed with exception");
+            throw;
+        }
     }
 
     public void LoadSelection(Stream stream, string dataFormat)
     {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (IsReadOnly)
+        Log.Information("[RichTextBox] LoadSelection started with dataFormat={DataFormat}", dataFormat);
+        try
         {
-            throw new InvalidOperationException("Cannot load selection when RichTextBox is read-only.");
-        }
+            ArgumentNullException.ThrowIfNull(stream);
+            if (IsReadOnly)
+            {
+                Log.Warning("[RichTextBox] LoadSelection failed - RichTextBox is read-only");
+                throw new InvalidOperationException("Cannot load selection when RichTextBox is read-only.");
+            }
 
-        if (!CanLoad(dataFormat))
+            if (!CanLoad(dataFormat))
+            {
+                Log.Error("[RichTextBox] LoadSelection failed - unsupported format {DataFormat}", dataFormat);
+                throw new NotSupportedException($"RichTextBox does not support loading format '{dataFormat}'.");
+            }
+
+            var payload = ReadStreamPayload(stream);
+            if (IsRichFragmentFormat(dataFormat))
+            {
+                var fragment = DeserializeFragmentPayload(payload, dataFormat);
+                ReplaceSelectionWithFragment(fragment, "LoadSelection", GroupingPolicy.StructuralAtomic);
+                Log.Information("[RichTextBox] LoadSelection completed with rich fragment");
+                return;
+            }
+
+            var text = DeserializeTextPayload(payload, dataFormat);
+            ReplaceSelection(NormalizeNewlines(text), "LoadSelection", GroupingPolicy.StructuralAtomic);
+            Log.Information("[RichTextBox] LoadSelection completed with text");
+        }
+        catch (Exception ex)
         {
-            throw new NotSupportedException($"RichTextBox does not support loading format '{dataFormat}'.");
+            Log.Error(ex, "[RichTextBox] LoadSelection failed with exception");
+            throw;
         }
-
-        var payload = ReadStreamPayload(stream);
-        if (IsRichFragmentFormat(dataFormat))
-        {
-            var fragment = DeserializeFragmentPayload(payload, dataFormat);
-            ReplaceSelectionWithFragment(fragment, "LoadSelection", GroupingPolicy.StructuralAtomic);
-            return;
-        }
-
-        var text = DeserializeTextPayload(payload, dataFormat);
-        ReplaceSelection(NormalizeNewlines(text), "LoadSelection", GroupingPolicy.StructuralAtomic);
     }
 
     public void SaveSelection(Stream stream, string dataFormat)
     {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (!CanSave(dataFormat))
+        Log.Information("[RichTextBox] SaveSelection started with dataFormat={DataFormat}", dataFormat);
+        try
         {
-            throw new NotSupportedException($"RichTextBox does not support saving format '{dataFormat}'.");
-        }
+            ArgumentNullException.ThrowIfNull(stream);
+            if (!CanSave(dataFormat))
+            {
+                Log.Error("[RichTextBox] SaveSelection failed - unsupported format {DataFormat}", dataFormat);
+                throw new NotSupportedException($"RichTextBox does not support saving format '{dataFormat}'.");
+            }
 
-        var payload = SerializeSelectionPayload(dataFormat);
-        WriteStreamPayload(stream, payload);
+            var payload = SerializeSelectionPayload(dataFormat);
+            WriteStreamPayload(stream, payload);
+            Log.Information("[RichTextBox] SaveSelection completed successfully");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[RichTextBox] SaveSelection failed with exception");
+            throw;
+        }
     }
 
     public int GetNextSpellingErrorCharacterIndex(int charIndex, LogicalDirection direction)
@@ -622,19 +682,23 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     public void SelectAll()
     {
+        Log.Debug("[RichTextBox] SelectAll called");
         ExecuteSelectAllCore();
     }
 
     public void Select(int start, int length)
     {
+        Log.Debug("[RichTextBox] Select called with start={Start}, length={Length}", start, length);
         var textLength = GetText().Length;
         if (start < 0 || start > textLength)
         {
+            Log.Warning("[RichTextBox] Select failed - start out of range {Start} (textLength={TextLength})", start, textLength);
             throw new ArgumentOutOfRangeException(nameof(start));
         }
 
         if (length < 0 || start + length > textLength)
         {
+            Log.Warning("[RichTextBox] Select failed - length out of range {Length} (start={Start}, textLength={TextLength})", length, start, textLength);
             throw new ArgumentOutOfRangeException(nameof(length));
         }
 
@@ -648,6 +712,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
     {
         var anchorOffset = ResolveDocumentOffset(anchorPosition, nameof(anchorPosition));
         var movingOffset = ResolveDocumentOffset(movingPosition, nameof(movingPosition));
+        Log.Debug("[RichTextBox] Select called with anchorOffset={AnchorOffset}, movingOffset={MovingOffset}", anchorOffset, movingOffset);
         UpdateSelectionState(anchorOffset, movingOffset, ensureCaretVisible: true);
         _caretBlinkSeconds = 0f;
         _isCaretVisible = true;
@@ -656,9 +721,11 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     public TextPointer? GetPositionFromPoint(Vector2 point, bool snapToText)
     {
+        Log.Debug("[RichTextBox] GetPositionFromPoint called with point={Point}, snapToText={SnapToText}", point, snapToText);
         var textRect = GetTextRect();
         if (textRect.Width <= 0f || textRect.Height <= 0f)
         {
+            Log.Debug("[RichTextBox] GetPositionFromPoint returning null - empty textRect");
             return null;
         }
 
@@ -668,95 +735,117 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
              point.X > textRect.X + textRect.Width ||
              point.Y > textRect.Y + textRect.Height))
         {
+            Log.Debug("[RichTextBox] GetPositionFromPoint returning null - point outside textRect");
             return null;
         }
 
         var offset = GetTextIndexFromPoint(point);
+        Log.Debug("[RichTextBox] GetPositionFromPoint returning offset={Offset}", offset);
         return CreateTextPointer(offset);
     }
 
     public void LineUp()
     {
+        Log.Debug("[RichTextBox] LineUp called");
         ScrollBy(0f, -UiTextRenderer.GetLineHeight(this, FontSize), "LineUp");
     }
 
     public void LineDown()
     {
+        Log.Debug("[RichTextBox] LineDown called");
         ScrollBy(0f, UiTextRenderer.GetLineHeight(this, FontSize), "LineDown");
     }
 
     public void LineLeft()
     {
+        Log.Debug("[RichTextBox] LineLeft called");
         ScrollBy(-16f, 0f, "LineLeft");
     }
 
     public void LineRight()
     {
+        Log.Debug("[RichTextBox] LineRight called");
         ScrollBy(16f, 0f, "LineRight");
     }
 
     public void PageUp()
     {
+        Log.Debug("[RichTextBox] PageUp called");
         ScrollBy(0f, -Math.Max(0f, ViewportHeight), "PageUp");
     }
 
     public void PageDown()
     {
+        Log.Debug("[RichTextBox] PageDown called");
         ScrollBy(0f, Math.Max(0f, ViewportHeight), "PageDown");
     }
 
     public void PageLeft()
     {
+        Log.Debug("[RichTextBox] PageLeft called");
         ScrollBy(-Math.Max(0f, ViewportWidth), 0f, "PageLeft");
     }
 
     public void PageRight()
     {
+        Log.Debug("[RichTextBox] PageRight called");
         ScrollBy(Math.Max(0f, ViewportWidth), 0f, "PageRight");
     }
 
     public void ScrollToHome()
     {
+        Log.Debug("[RichTextBox] ScrollToHome called");
         SetScrollOffsets(0f, 0f, "ScrollToHome");
     }
 
     public void ScrollToEnd()
     {
         var metrics = GetScrollMetrics();
+        Log.Debug("[RichTextBox] ScrollToEnd called - scrollableWidth={ScrollableWidth}, scrollableHeight={ScrollableHeight}", metrics.ScrollableWidth, metrics.ScrollableHeight);
         SetScrollOffsets(metrics.ScrollableWidth, metrics.ScrollableHeight, "ScrollToEnd");
     }
 
     public void ScrollToHorizontalOffset(float offset)
     {
+        Log.Debug("[RichTextBox] ScrollToHorizontalOffset called with offset={Offset}", offset);
         SetScrollOffsets(offset, _verticalOffset, "ScrollToHorizontalOffset");
     }
 
     public void ScrollToVerticalOffset(float offset)
     {
+        Log.Debug("[RichTextBox] ScrollToVerticalOffset called with offset={Offset}", offset);
         SetScrollOffsets(_horizontalOffset, offset, "ScrollToVerticalOffset");
     }
 
     public bool HandleTextInputFromInput(char character)
     {
+        Log.Debug("[RichTextBox] HandleTextInputFromInput called with character={Character} (0x{CharCode:X4})", character, (int)character);
         if (character == ' ' && ShouldSuppressDuplicateSpaceTextInput())
         {
+            Log.Debug("[RichTextBox] HandleTextInputFromInput suppressed duplicate space");
             RecordOperation("TextInputSuppressed", "space-duplicate");
             return true;
         }
 
-        return HandleTextCompositionFromInput(character.ToString());
+        var result = HandleTextCompositionFromInput(character.ToString());
+        Log.Debug("[RichTextBox] HandleTextInputFromInput returning {Result}", result);
+        return result;
     }
 
     public bool HandleTextCompositionFromInput(string? text)
     {
+        Log.Debug("[RichTextBox] HandleTextCompositionFromInput called with text={Text}, isEnabled={IsEnabled}, isFocused={IsFocused}, isReadOnly={IsReadOnly}",
+            SanitizeForLog(text ?? "null"), IsEnabled, IsFocused, IsReadOnly);
         if (!IsEnabled || !IsFocused || IsReadOnly || string.IsNullOrEmpty(text))
         {
+            Log.Debug("[RichTextBox] HandleTextCompositionFromInput early exit - conditions not met");
             return false;
         }
 
         var normalized = FilterCompositionText(text);
         if (normalized.Length == 0)
         {
+            Log.Debug("[RichTextBox] HandleTextCompositionFromInput early exit - normalized text empty");
             return false;
         }
         RecordOperation("TextComposition", $"text=\"{SanitizeForLog(normalized)}\"");
@@ -766,6 +855,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         var textLengthBefore = GetText().Length;
         if (_typingBoldActive || _typingItalicActive || _typingUnderlineActive)
         {
+            Log.Debug("[RichTextBox] HandleTextCompositionFromInput - typing format active, bold={Bold}, italic={Italic}, underline={Underline}",
+                _typingBoldActive, _typingItalicActive, _typingUnderlineActive);
             if (!TryInsertTypingFormattedTextWithinParagraph(normalized, "InsertTextStyled", GroupingPolicy.TypingBurst))
             {
                 InsertTypingFormattedText(normalized, "InsertTextStyled");
@@ -773,18 +864,20 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         }
         else if (TryReplaceSelectionWithinParagraphPreservingInlineStyles(normalized, "InsertText", GroupingPolicy.TypingBurst))
         {
-            // Handled by style-preserving paragraph edit path for rich documents.
+            Log.Debug("[RichTextBox] HandleTextCompositionFromInput - style-preserving paragraph edit path");
         }
         else if (TryReplaceSelectionWithinPlainParagraphPreservingStructure(normalized, "InsertText", GroupingPolicy.TypingBurst))
         {
-            // Handled by structure-preserving plain paragraph edit path.
+            Log.Debug("[RichTextBox] HandleTextCompositionFromInput - structure-preserving plain paragraph edit path");
         }
         else if (DocumentContainsRichInlineFormatting(Document))
         {
+            Log.Debug("[RichTextBox] HandleTextCompositionFromInput - rich inline formatting detected, using InsertTypingFormattedText");
             InsertTypingFormattedText(normalized, "InsertText");
         }
         else
         {
+            Log.Debug("[RichTextBox] HandleTextCompositionFromInput - using ReplaceSelection");
             ReplaceSelection(normalized, "InsertText", GroupingPolicy.TypingBurst);
         }
 
@@ -1062,6 +1155,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private bool TryInsertParagraphBreakWithinStructuredParagraph(string commandType, GroupingPolicy policy)
     {
+        Log.Debug("[RichTextBox] TryInsertParagraphBreakWithinStructuredParagraph called - commandType={CommandType}, policy={Policy}, start={Start}, length={Length}",
+            commandType, policy, SelectionStart, SelectionLength);
         RecordOperation("StructuredEnter", "Begin");
         var start = SelectionStart;
         var length = SelectionLength;
@@ -1070,6 +1165,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         if (entries.Count == 0)
         {
             RecordOperation("StructuredEnter", "NoParagraphEntries");
+            Log.Debug("[RichTextBox] TryInsertParagraphBreakWithinStructuredParagraph - no paragraph entries, returning false");
             return false;
         }
 
@@ -1184,6 +1280,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         int redoDepthBefore,
         long editStart)
     {
+        Log.Debug("[RichTextBox] CommitStructuredDocumentReplacement called - commandType={CommandType}, policy={Policy}, start={Start}, length={Length}, caretAfter={CaretAfter}",
+            commandType, policy, start, length, caretAfter);
         var afterText = DocumentEditing.GetText(afterDocument);
         var session = new DocumentEditSession(Document, _undoManager);
         session.BeginTransaction(
@@ -1463,10 +1561,13 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private bool TryBackspaceAtStructuredParagraphStart(string commandType, GroupingPolicy policy)
     {
+        Log.Debug("[RichTextBox] TryBackspaceAtStructuredParagraphStart called - commandType={CommandType}, policy={Policy}, caretIndex={CaretIndex}",
+            commandType, policy, _caretIndex);
         RecordOperation("StructuredBackspace", "Begin");
         if (SelectionLength > 0)
         {
             RecordOperation("StructuredBackspace", "SelectionNotCollapsed");
+            Log.Debug("[RichTextBox] TryBackspaceAtStructuredParagraphStart - selection not collapsed, returning false");
             return false;
         }
 
@@ -1475,6 +1576,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         if (entries.Count == 0)
         {
             RecordOperation("StructuredBackspace", "NoParagraphEntries");
+            Log.Debug("[RichTextBox] TryBackspaceAtStructuredParagraphStart - no paragraph entries, returning false");
             return false;
         }
 
@@ -1792,8 +1894,11 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     public bool HandleKeyDownFromInput(Keys key, ModifierKeys modifiers)
     {
+        Log.Debug("[RichTextBox] HandleKeyDownFromInput called with key={Key}, modifiers={Modifiers}, isEnabled={IsEnabled}, isFocused={IsFocused}",
+            key, modifiers, IsEnabled, IsFocused);
         if (!IsEnabled || !IsFocused)
         {
+            Log.Debug("[RichTextBox] HandleKeyDownFromInput early exit - not enabled or not focused");
             return false;
         }
 
@@ -1808,36 +1913,43 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             var ctrl = (modifiers & ModifierKeys.Control) != 0;
             if (key == Keys.Space && modifiers == ModifierKeys.None)
             {
+                Log.Debug("[RichTextBox] HandleKeyDownFromInput - space key detected");
                 var handled = TryInsertSpaceAtListTableBoundary() || HandleTextCompositionFromInput(" ");
                 if (handled)
                 {
                     ArmDuplicateSpaceTextInputSuppression();
                 }
+                Log.Debug("[RichTextBox] HandleKeyDownFromInput - space handled={Handled}", handled);
                 return handled;
             }
 
             if (key == Keys.Enter && (ctrl || IsReadOnly) && TryActivateHyperlinkAtSelection())
             {
+                Log.Debug("[RichTextBox] HandleKeyDownFromInput - Enter with hyperlink activation");
                 return true;
             }
 
             if (ctrl && key == Keys.Z)
             {
+                Log.Debug("[RichTextBox] HandleKeyDownFromInput - Ctrl+Z (Undo)");
                 var handled = ExecuteUndo();
                 return true;
             }
 
             if (ctrl && key == Keys.Y)
             {
+                Log.Debug("[RichTextBox] HandleKeyDownFromInput - Ctrl+Y (Redo)");
                 var handled = ExecuteRedo();
                 return true;
             }
 
             if (TryExecuteEditingCommandFromKey(key, modifiers))
             {
+                Log.Debug("[RichTextBox] HandleKeyDownFromInput - editing command executed");
                 return true;
             }
 
+            Log.Debug("[RichTextBox] HandleKeyDownFromInput - key not handled");
             return false;
         }
         finally
@@ -1872,8 +1984,11 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     public bool HandlePointerDownFromInput(Vector2 pointerPosition, bool extendSelection)
     {
+        Log.Debug("[RichTextBox] HandlePointerDownFromInput called with position={Position}, extendSelection={ExtendSelection}",
+            pointerPosition, extendSelection);
         if (!IsEnabled)
         {
+            Log.Debug("[RichTextBox] HandlePointerDownFromInput early exit - not enabled");
             return false;
         }
 
@@ -1882,6 +1997,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         _lastSelectionHitTestOffset = index;
         _pendingPointerHyperlink = ResolveHyperlinkAtOffset(index);
         _pointerSelectionMoved = false;
+        Log.Debug("[RichTextBox] HandlePointerDownFromInput - clickCount={ClickCount}, index={Index}, pendingHyperlink={HasPendingHyperlink}",
+            _pointerClickCount, index, _pendingPointerHyperlink != null);
         if (_pointerClickCount >= 3)
         {
             SelectParagraphAt(index);
@@ -1928,6 +2045,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             return false;
         }
 
+        Log.Debug("[RichTextBox] HandlePointerUpFromInput - isReadOnly={IsReadOnly}, pointerSelectionMoved={PointerSelectionMoved}, selectionLength={SelectionLength}, pendingHyperlink={HasPendingHyperlink}",
+            IsReadOnly, _pointerSelectionMoved, SelectionLength, _pendingPointerHyperlink != null);
         _isSelectingWithPointer = false;
         if (IsReadOnly &&
             !_pointerSelectionMoved &&
@@ -1943,12 +2062,17 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     public bool HandleMouseWheelFromInput(int delta)
     {
+        Log.Debug("[RichTextBox] HandleMouseWheelFromInput called with delta={Delta}, isEnabled={IsEnabled}, isFocused={IsFocused}",
+            delta, IsEnabled, IsFocused);
         if (!IsEnabled || !IsFocused || delta == 0)
         {
+            Log.Debug("[RichTextBox] HandleMouseWheelFromInput early exit - conditions not met");
             return false;
         }
 
-        return ScrollBy(0f, -MathF.Sign(delta) * (UiTextRenderer.GetLineHeight(this, FontSize) * 3f), "MouseWheelScroll");
+        var result = ScrollBy(0f, -MathF.Sign(delta) * (UiTextRenderer.GetLineHeight(this, FontSize) * 3f), "MouseWheelScroll");
+        Log.Debug("[RichTextBox] HandleMouseWheelFromInput returning {Result}", result);
+        return result;
     }
 
     public void SetMouseOverFromInput(bool isMouseOver)
@@ -1958,6 +2082,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             return;
         }
 
+        Log.Debug("[RichTextBox] SetMouseOverFromInput changing from {OldValue} to {NewValue}", IsMouseOver, isMouseOver);
         IsMouseOver = isMouseOver;
         if (!isMouseOver)
         {
@@ -1967,8 +2092,11 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     public void UpdateHoveredHyperlinkFromPointer(Vector2 pointerPosition)
     {
+        Log.Debug("[RichTextBox] UpdateHoveredHyperlinkFromPointer called with position={Position}, isEnabled={IsEnabled}",
+            pointerPosition, IsEnabled);
         if (!IsEnabled)
         {
+            Log.Debug("[RichTextBox] UpdateHoveredHyperlinkFromPointer early exit - not enabled");
             SetHoveredHyperlink(null);
             return;
         }
@@ -1979,12 +2107,15 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             pointerPosition.X > textRect.X + textRect.Width ||
             pointerPosition.Y > textRect.Y + textRect.Height)
         {
+            Log.Debug("[RichTextBox] UpdateHoveredHyperlinkFromPointer - pointer outside textRect, clearing hyperlink");
             SetHoveredHyperlink(null);
             return;
         }
 
         var index = GetTextIndexFromPoint(pointerPosition);
-        SetHoveredHyperlink(ResolveHyperlinkAtOffset(index));
+        var hyperlink = ResolveHyperlinkAtOffset(index);
+        Log.Debug("[RichTextBox] UpdateHoveredHyperlinkFromPointer - index={Index}, hyperlink={HasHyperlink}", index, hyperlink != null);
+        SetHoveredHyperlink(hyperlink);
     }
 
     public void SetFocusedFromInput(bool isFocused)
@@ -1994,6 +2125,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             return;
         }
 
+        Log.Information("[RichTextBox] SetFocusedFromInput changing focus from {OldValue} to {NewValue}", IsFocused, isFocused);
         IsFocused = isFocused;
         _caretBlinkSeconds = 0f;
         _isCaretVisible = isFocused;
@@ -2011,11 +2143,13 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         if (!_hasPendingRenderDirtyBoundsHint)
         {
             bounds = default;
+            Log.Debug("[RichTextBox] TryConsumeRenderDirtyBoundsHint - no pending hint");
             return false;
         }
 
         bounds = _pendingRenderDirtyBoundsHint;
         _hasPendingRenderDirtyBoundsHint = false;
+        Log.Debug("[RichTextBox] TryConsumeRenderDirtyBoundsHint - consumed bounds={Bounds}", bounds);
         return true;
     }
 
@@ -2028,6 +2162,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private void InvalidateVisualWithReason(string reason)
     {
+        Log.Debug("[RichTextBox] InvalidateVisualWithReason - reason={Reason}", reason);
         _pendingInvalidationReason = reason;
         InvalidateVisual();
     }
@@ -2042,6 +2177,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         _lastMeasuredLayout = layout;
         desired.X = Math.Max(desired.X, layout.ContentWidth + Padding.Horizontal + (BorderThickness * 2f));
         desired.Y = Math.Max(desired.Y, layout.ContentHeight + Padding.Vertical + (BorderThickness * 2f));
+        Log.Debug("[RichTextBox] MeasureOverride - available={Available}, desired={Desired}, layoutContent=({LayoutWidth},{LayoutHeight})",
+            availableSize, desired, layout.ContentWidth, layout.ContentHeight);
         return desired;
     }
 
@@ -2049,6 +2186,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
     {
         var arranged = base.ArrangeOverride(finalSize);
         EnsureHostedDocumentChildLayout();
+        Log.Debug("[RichTextBox] ArrangeOverride - finalSize={FinalSize}, arranged={Arranged}", finalSize, arranged);
         return arranged;
     }
 
@@ -2078,6 +2216,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         {
             _caretBlinkSeconds = 0f;
             _isCaretVisible = !_isCaretVisible;
+            Log.Debug("[RichTextBox] UpdateRichTextState - caret blink, isCaretVisible={IsCaretVisible}", _isCaretVisible);
             InvalidateVisual();
         }
     }
@@ -2086,6 +2225,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
     {
         var renderStartTicks = Stopwatch.GetTimestamp();
         var hasTemplateRoot = HasTemplateRoot;
+        Log.Debug("[RichTextBox] OnRender entered - hasTemplateRoot={HasTemplateRoot}, layoutSlot={LayoutSlot}", hasTemplateRoot, LayoutSlot);
         if (hasTemplateRoot)
         {
             DrawTemplateVisualTree(spriteBatch);
@@ -2157,7 +2297,9 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
         CaptureDirtyHint(layout, textRect);
         _lastRenderedLayout = layout;
-        _perfTracker.RecordRender(Stopwatch.GetElapsedTime(renderStartTicks).TotalMilliseconds);
+        var renderMs = Stopwatch.GetElapsedTime(renderStartTicks).TotalMilliseconds;
+        _perfTracker.RecordRender(renderMs);
+        Log.Debug("[RichTextBox] OnRender completed in {RenderMs:F2}ms, layoutRuns={RunCount}", renderMs, layout.Runs.Count);
     }
 
     protected override bool ShouldAutoDrawVisualChildren => !HasTemplateRoot;
@@ -2230,6 +2372,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private void OnDocumentPropertyChanged(FlowDocument? oldDocument, FlowDocument? newDocument)
     {
+        Log.Information("[RichTextBox] OnDocumentPropertyChanged - oldDocument={HasOldDocument}, newDocument={HasNewDocument}",
+            oldDocument != null, newDocument != null);
         SetHoveredHyperlink(null);
         if (oldDocument != null)
         {
@@ -2249,12 +2393,14 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         InvalidateVisual();
         _lastDocumentRichness = CaptureDocumentRichness(Document);
         RecordOperation("DocumentPropertyChanged", $"blocks={Document.Blocks.Count}");
+        Log.Information("[RichTextBox] OnDocumentPropertyChanged completed - blocks={BlockCount}", Document.Blocks.Count);
     }
 
     private void OnDocumentChanged(object? sender, EventArgs e)
     {
         _ = sender;
         _ = e;
+        Log.Debug("[RichTextBox] OnDocumentChanged - batchDepth={BatchDepth}", _documentChangeBatchDepth);
         SyncHostedDocumentChildren();
         ApplyHyperlinkImplicitStyles();
         ClampSelectionToTextLength();
@@ -2262,6 +2408,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         {
             _hasPendingDocumentChangedEvent = true;
             _hasPendingTextChangedEvent = true;
+            Log.Debug("[RichTextBox] OnDocumentChanged - batch in progress, deferring events");
             return;
         }
 
@@ -2272,38 +2419,47 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         InvalidateMeasure();
         InvalidateVisual();
         _lastDocumentRichness = CaptureDocumentRichness(Document);
+        Log.Information("[RichTextBox] OnDocumentChanged completed");
     }
 
     private bool ExecuteUndo()
     {
+        Log.Debug("[RichTextBox] ExecuteUndo called");
         var handled = ExecuteDocumentChangeBatch(() => _undoManager.Undo());
         if (!handled)
         {
+            Log.Debug("[RichTextBox] ExecuteUndo - nothing to undo");
             return false;
         }
 
         ClampSelectionToTextLength();
         TraceInvariants("Undo");
         InvalidateVisualWithReason("Undo");
+        Log.Information("[RichTextBox] ExecuteUndo completed successfully");
         return true;
     }
 
     private bool ExecuteRedo()
     {
+        Log.Debug("[RichTextBox] ExecuteRedo called");
         var handled = ExecuteDocumentChangeBatch(() => _undoManager.Redo());
         if (!handled)
         {
+            Log.Debug("[RichTextBox] ExecuteRedo - nothing to redo");
             return false;
         }
 
         ClampSelectionToTextLength();
         TraceInvariants("Redo");
         InvalidateVisualWithReason("Redo");
+        Log.Information("[RichTextBox] ExecuteRedo completed successfully");
         return true;
     }
 
     private void UpdateSelectionState(int selectionAnchor, int caretIndex, bool ensureCaretVisible)
     {
+        Log.Debug("[RichTextBox] UpdateSelectionState - anchor={Anchor}, caret={Caret}, ensureCaretVisible={EnsureCaretVisible}, previousStart={PreviousStart}, previousLength={PreviousLength}",
+            selectionAnchor, caretIndex, ensureCaretVisible, SelectionStart, SelectionLength);
         var previousStart = SelectionStart;
         var previousLength = SelectionLength;
         _selectionAnchor = selectionAnchor;
@@ -2314,10 +2470,13 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         }
 
         RaiseSelectionChangedEventIfNeeded(previousStart, previousLength);
+        Log.Debug("[RichTextBox] UpdateSelectionState completed - new selection: start={NewStart}, length={NewLength}",
+            SelectionStart, SelectionLength);
     }
 
     private void RaiseTextChangedEvent()
     {
+        Log.Debug("[RichTextBox] RaiseTextChangedEvent");
         RaiseRoutedEventInternal(TextChangedEvent, new RoutedSimpleEventArgs(TextChangedEvent));
     }
 
@@ -2350,16 +2509,19 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
     private void BeginDocumentChangeBatch()
     {
         _documentChangeBatchDepth++;
+        Log.Debug("[RichTextBox] BeginDocumentChangeBatch - depth={Depth}", _documentChangeBatchDepth);
     }
 
     private void EndDocumentChangeBatch()
     {
         if (_documentChangeBatchDepth <= 0)
         {
+            Log.Warning("[RichTextBox] EndDocumentChangeBatch - depth already zero");
             return;
         }
 
         _documentChangeBatchDepth--;
+        Log.Debug("[RichTextBox] EndDocumentChangeBatch - depth={Depth}", _documentChangeBatchDepth);
         if (_documentChangeBatchDepth == 0)
         {
             FlushPendingDocumentChangeEvents();
@@ -2373,6 +2535,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             return;
         }
 
+        Log.Debug("[RichTextBox] FlushPendingDocumentChangeEvents - documentChanged={HasDocumentChanged}, textChanged={HasTextChanged}",
+            _hasPendingDocumentChangedEvent, _hasPendingTextChangedEvent);
         var raiseTextChanged = _hasPendingTextChangedEvent;
         _hasPendingDocumentChangedEvent = false;
         _hasPendingTextChangedEvent = false;
@@ -2396,6 +2560,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             return;
         }
 
+        Log.Debug("[RichTextBox] RaiseSelectionChangedEvent - changed from ({PreviousStart},{PreviousLength}) to ({NewStart},{NewLength})",
+            previousStart, previousLength, SelectionStart, SelectionLength);
         RaiseRoutedEventInternal(
             SelectionChangedEvent,
             new SelectionChangedEventArgs(SelectionChangedEvent, EmptySelectionItems, EmptySelectionItems));
@@ -2445,9 +2611,12 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         var metrics = GetScrollMetrics();
         var clampedHorizontal = Math.Clamp(horizontalOffset, 0f, metrics.ScrollableWidth);
         var clampedVertical = Math.Clamp(verticalOffset, 0f, metrics.ScrollableHeight);
+        Log.Debug("[RichTextBox] SetScrollOffsets - requested=({HorizontalOffset},{VerticalOffset}), clamped=({ClampedHorizontal},{ClampedVertical}), reason={Reason}",
+            horizontalOffset, verticalOffset, clampedHorizontal, clampedVertical, reason);
         if (Math.Abs(clampedHorizontal - _horizontalOffset) <= 0.01f &&
             Math.Abs(clampedVertical - _verticalOffset) <= 0.01f)
         {
+            Log.Debug("[RichTextBox] SetScrollOffsets - no change, returning false");
             return false;
         }
 
@@ -2672,10 +2841,13 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private void ExecuteBackspace()
     {
+        Log.Debug("[RichTextBox] ExecuteBackspace called - caretIndex={CaretIndex}, selectionLength={SelectionLength}",
+            _caretIndex, SelectionLength);
         RecordOperation("Command", "Backspace");
         if (TryHandleTableBoundaryDeletion(backspace: true))
         {
             RecordOperation("Branch", "Backspace->TableBoundaryDeletion");
+            Log.Debug("[RichTextBox] ExecuteBackspace - table boundary deletion handled");
             return;
         }
 
@@ -2684,6 +2856,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             if (TryDeleteSelectionPreservingStructure("DeleteSelection", GroupingPolicy.StructuralAtomic))
             {
                 RecordOperation("Branch", "Backspace->DeleteSelectionStructured");
+                Log.Debug("[RichTextBox] ExecuteBackspace - structured selection delete");
                 return;
             }
 
@@ -2695,12 +2868,14 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         if (_caretIndex <= 0)
         {
             RecordOperation("Branch", "Backspace->NoopAtStart");
+            Log.Debug("[RichTextBox] ExecuteBackspace - at document start, no-op");
             return;
         }
 
         if (TryBackspaceAtStructuredParagraphStart("Backspace", GroupingPolicy.DeletionBurst))
         {
             RecordOperation("Branch", "Backspace->StructuredParagraphStart");
+            Log.Debug("[RichTextBox] ExecuteBackspace - structured paragraph start handled");
             return;
         }
 
@@ -2708,25 +2883,31 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         if (TryReplaceSelectionWithinParagraphPreservingInlineStyles(string.Empty, "Backspace", GroupingPolicy.DeletionBurst))
         {
             RecordOperation("Branch", "Backspace->StructuredCharacterDeleteStyled");
+            Log.Debug("[RichTextBox] ExecuteBackspace - styled character delete");
             return;
         }
 
         if (TryReplaceSelectionWithinPlainParagraphPreservingStructure(string.Empty, "Backspace", GroupingPolicy.DeletionBurst))
         {
             RecordOperation("Branch", "Backspace->StructuredCharacterDelete");
+            Log.Debug("[RichTextBox] ExecuteBackspace - plain character delete");
             return;
         }
 
         RecordOperation("Branch", "Backspace->FallbackReplaceSelection");
         ReplaceSelection(string.Empty, "Backspace", GroupingPolicy.DeletionBurst);
+        Log.Debug("[RichTextBox] ExecuteBackspace completed with fallback");
     }
 
     private void ExecuteDelete()
     {
+        Log.Debug("[RichTextBox] ExecuteDelete called - caretIndex={CaretIndex}, selectionLength={SelectionLength}",
+            _caretIndex, SelectionLength);
         RecordOperation("Command", "Delete");
         if (TryHandleTableBoundaryDeletion(backspace: false))
         {
             RecordOperation("Branch", "Delete->TableBoundaryDeletion");
+            Log.Debug("[RichTextBox] ExecuteDelete - table boundary deletion handled");
             return;
         }
 
@@ -2735,6 +2916,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             if (TryDeleteSelectionPreservingStructure("DeleteSelection", GroupingPolicy.StructuralAtomic))
             {
                 RecordOperation("Branch", "Delete->DeleteSelectionStructured");
+                Log.Debug("[RichTextBox] ExecuteDelete - structured selection delete");
                 return;
             }
 
@@ -2747,6 +2929,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         if (_caretIndex >= text.Length)
         {
             RecordOperation("Branch", "Delete->NoopAtEnd");
+            Log.Debug("[RichTextBox] ExecuteDelete - at document end, no-op");
             return;
         }
 
@@ -2754,12 +2937,14 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         if (TryReplaceSelectionWithinParagraphPreservingInlineStyles(string.Empty, "DeleteForward", GroupingPolicy.DeletionBurst))
         {
             RecordOperation("Branch", "Delete->StructuredCharacterDeleteStyled");
+            Log.Debug("[RichTextBox] ExecuteDelete - styled character delete");
             return;
         }
 
         if (TryReplaceSelectionWithinPlainParagraphPreservingStructure(string.Empty, "DeleteForward", GroupingPolicy.DeletionBurst))
         {
             RecordOperation("Branch", "Delete->StructuredCharacterDelete");
+            Log.Debug("[RichTextBox] ExecuteDelete - plain character delete");
             return;
         }
 
@@ -2767,24 +2952,30 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             IsAtParagraphSeparator(Document, _caretIndex))
         {
             RecordOperation("Branch", "Delete->RichParagraphBoundaryNoop");
+            Log.Debug("[RichTextBox] ExecuteDelete - rich paragraph boundary, no-op");
             return;
         }
 
         RecordOperation("Branch", "Delete->FallbackReplaceSelection");
         ReplaceSelection(string.Empty, "DeleteForward", GroupingPolicy.DeletionBurst);
+        Log.Debug("[RichTextBox] ExecuteDelete completed with fallback");
     }
 
     private bool TryDeleteSelectionPreservingStructure(string commandType, GroupingPolicy policy)
     {
+        Log.Debug("[RichTextBox] TryDeleteSelectionPreservingStructure called - commandType={CommandType}, policy={Policy}, start={Start}, length={Length}",
+            commandType, policy, SelectionStart, SelectionLength);
         var start = SelectionStart;
         var length = SelectionLength;
         if (length <= 0)
         {
+            Log.Debug("[RichTextBox] TryDeleteSelectionPreservingStructure - length <= 0, returning false");
             return false;
         }
 
         if (!DocumentContainsRichInlineFormatting(Document))
         {
+            Log.Debug("[RichTextBox] TryDeleteSelectionPreservingStructure - not rich formatting, returning false");
             return false;
         }
 
@@ -2792,6 +2983,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         if (start == 0 && length >= textLength)
         {
             RecordOperation("DeleteSelectionStructured", "SkipForFullDocumentSelection");
+            Log.Debug("[RichTextBox] TryDeleteSelectionPreservingStructure - full document selection, skipping");
             return false;
         }
 
@@ -3066,16 +3258,19 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private void ExecuteEnterParagraphBreak()
     {
+        Log.Debug("[RichTextBox] ExecuteEnterParagraphBreak called - isReadOnly={IsReadOnly}", IsReadOnly);
         RecordOperation("Command", "EnterParagraphBreak");
         if (IsReadOnly)
         {
             RecordOperation("Branch", "EnterParagraphBreak->ReadOnlyNoop");
+            Log.Warning("[RichTextBox] ExecuteEnterParagraphBreak - read-only, no-op");
             return;
         }
 
         if (TryInsertParagraphBreakWithinStructuredParagraph("EnterParagraphBreak", GroupingPolicy.StructuralAtomic))
         {
             RecordOperation("Branch", "EnterParagraphBreak->Structured");
+            Log.Debug("[RichTextBox] ExecuteEnterParagraphBreak - structured path");
             return;
         }
 
@@ -3084,12 +3279,15 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         fragment.Blocks.Add(CreateParagraph(string.Empty));
         fragment.Blocks.Add(CreateParagraph(string.Empty));
         ReplaceSelectionWithFragment(fragment, "EnterParagraphBreak", GroupingPolicy.StructuralAtomic);
+        Log.Information("[RichTextBox] ExecuteEnterParagraphBreak completed with fallback");
     }
 
     private void ExecuteEnterLineBreak()
     {
+        Log.Debug("[RichTextBox] ExecuteEnterLineBreak called - isReadOnly={IsReadOnly}", IsReadOnly);
         if (IsReadOnly)
         {
+            Log.Warning("[RichTextBox] ExecuteEnterLineBreak - read-only, no-op");
             return;
         }
 
@@ -3110,36 +3308,45 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             {
                 UpdateSelectionState(start + 1, start + 1, ensureCaretVisible: false);
             });
+        Log.Information("[RichTextBox] ExecuteEnterLineBreak completed");
     }
 
     private void ExecuteTabForward()
     {
+        Log.Debug("[RichTextBox] ExecuteTabForward called");
         if (TryMoveCaretToAdjacentTableCell(forward: true))
         {
+            Log.Debug("[RichTextBox] ExecuteTabForward - moved to adjacent table cell");
             return;
         }
 
         ReplaceSelection("\t", "TabForward", GroupingPolicy.StructuralAtomic);
+        Log.Debug("[RichTextBox] ExecuteTabForward - inserted tab character");
     }
 
     private void ExecuteTabBackward()
     {
+        Log.Debug("[RichTextBox] ExecuteTabBackward called");
         if (TryMoveCaretToAdjacentTableCell(forward: false))
         {
+            Log.Debug("[RichTextBox] ExecuteTabBackward - moved to adjacent table cell");
             return;
         }
 
         if (CanExecuteListLevelChange(increase: false))
         {
             ExecuteDecreaseListLevel();
+            Log.Debug("[RichTextBox] ExecuteTabBackward - decreased list level");
             return;
         }
     }
 
     private void ExecuteCopy()
     {
+        Log.Debug("[RichTextBox] ExecuteCopy called - selectionLength={SelectionLength}", SelectionLength);
         if (SelectionLength <= 0)
         {
+            Log.Debug("[RichTextBox] ExecuteCopy early exit - no selection");
             return;
         }
 
@@ -3150,12 +3357,15 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         PublishRichClipboardPayloads(richSlice, selected);
         var elapsedMs = Stopwatch.GetElapsedTime(serializeStart).TotalMilliseconds;
         _perfTracker.RecordClipboardSerialize(elapsedMs);
+        Log.Information("[RichTextBox] ExecuteCopy completed - serialized {Length} chars in {ElapsedMs:F2}ms", SelectionLength, elapsedMs);
     }
 
     private void ExecuteCut()
     {
+        Log.Debug("[RichTextBox] ExecuteCut called - selectionLength={SelectionLength}, isReadOnly={IsReadOnly}", SelectionLength, IsReadOnly);
         if (SelectionLength <= 0 || IsReadOnly)
         {
+            Log.Debug("[RichTextBox] ExecuteCut early exit - no selection or read-only");
             return;
         }
 
@@ -3167,12 +3377,15 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         var elapsedMs = Stopwatch.GetElapsedTime(serializeStart).TotalMilliseconds;
         _perfTracker.RecordClipboardSerialize(elapsedMs);
         ReplaceSelection(string.Empty, "CutSelection", GroupingPolicy.StructuralAtomic);
+        Log.Information("[RichTextBox] ExecuteCut completed - cut {Length} chars in {ElapsedMs:F2}ms", selected.Length, elapsedMs);
     }
 
     private void ExecutePaste()
     {
+        Log.Information("[RichTextBox] ExecutePaste called - isReadOnly={IsReadOnly}", IsReadOnly);
         if (IsReadOnly)
         {
+            Log.Warning("[RichTextBox] ExecutePaste early exit - read-only");
             return;
         }
 
@@ -3247,8 +3460,9 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
                 }
 
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Log.Warning(ex, "[RichTextBox] ExecutePaste - failed to deserialize rich clipboard payload, falling back to text");
                 deserializeMs = Stopwatch.GetElapsedTime(deserializeStart).TotalMilliseconds;
                 _perfTracker.RecordClipboardDeserialize(deserializeMs);
                 fallbackToText = true;
@@ -3297,11 +3511,14 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private bool TryPastePlainTextPreservingStructure(string text, out PasteStructuredStats stats)
     {
+        Log.Debug("[RichTextBox] TryPastePlainTextPreservingStructure called - textLength={TextLength}, selectionLength={SelectionLength}",
+            text.Length, SelectionLength);
         stats = default;
         var hadSelection = SelectionLength > 0;
         if (SelectionLength > 0 &&
             !TryDeleteSelectionPreservingStructure("PasteDeleteSelection", GroupingPolicy.StructuralAtomic))
         {
+            Log.Debug("[RichTextBox] TryPastePlainTextPreservingStructure - failed to delete selection");
             return false;
         }
         stats = stats with { DeleteSelectionApplied = hadSelection };
@@ -3353,11 +3570,14 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private void ReplaceSelection(string replacement, string commandType, GroupingPolicy policy)
     {
+        Log.Debug("[RichTextBox] ReplaceSelection called - commandType={CommandType}, policy={Policy}, start={Start}, length={Length}, replacementLength={ReplacementLength}",
+            commandType, policy, SelectionStart, SelectionLength, (replacement ?? string.Empty).Length);
         if (ShouldGuardRichFallback(commandType))
         {
             if (TryReplaceSelectionWithinParagraphPreservingInlineStyles(replacement ?? string.Empty, commandType, policy))
             {
                 RecordOperation("Guard", $"ReplaceSelection->{commandType}:ReroutedStylePreserving");
+                Log.Debug("[RichTextBox] ReplaceSelection - guarded, rerouted to style-preserving");
                 return;
             }
 
@@ -3366,12 +3586,14 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
                 TryDeleteSelectionPreservingStructure(commandType, policy))
             {
                 RecordOperation("Guard", $"ReplaceSelection->{commandType}:ReroutedStructuredDelete");
+                Log.Debug("[RichTextBox] ReplaceSelection - guarded, rerouted to structured delete");
                 return;
             }
 
             if (!IsFullDocumentSelection())
             {
                 RecordOperation("Guard", $"ReplaceSelection->{commandType}:BlockedInRichMode");
+                Log.Warning("[RichTextBox] ReplaceSelection - blocked in rich mode");
                 return;
             }
         }
@@ -3416,6 +3638,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         _isCaretVisible = true;
         InvalidateMeasure();
         InvalidateVisualWithReason($"Edit:{commandType}");
+        Log.Information("[RichTextBox] ReplaceSelection completed - caretAfter={CaretAfter}, elapsedMs={ElapsedMs:F2}", caretAfter, elapsedMs);
     }
 
     private void InsertTypingFormattedText(string text, string commandType)
@@ -3707,6 +3930,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         {
             _recentOperations.Dequeue();
         }
+        Log.Debug("[RichTextBox] RecordOperation - caller={Caller}, operation={Operation}, details={Details}, caret={Caret}",
+            caller, operation, details, _caretIndex);
     }
 
     private IReadOnlyList<string> BuildRecentOperationLines()
@@ -3947,6 +4172,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private void SyncHostedDocumentChildren()
     {
+        Log.Debug("[RichTextBox] SyncHostedDocumentChildren started - currentCount={CurrentCount}", _documentHostedVisualChildren.Count);
         var nextChildren = new List<UIElement>();
         CollectHostedInlineChildren(Document, nextChildren);
 
@@ -3985,6 +4211,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
         _documentHostedVisualChildren.Clear();
         _documentHostedVisualChildren.AddRange(nextChildren);
+        Log.Debug("[RichTextBox] SyncHostedDocumentChildren completed - newCount={NewCount}", _documentHostedVisualChildren.Count);
     }
 
     private void EnsureHostedDocumentChildLayout()
@@ -4676,11 +4903,14 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private void ReplaceSelectionWithFragment(FlowDocument fragment, string commandType, GroupingPolicy policy)
     {
+        Log.Debug("[RichTextBox] ReplaceSelectionWithFragment called - commandType={CommandType}, policy={Policy}, start={Start}, length={Length}, fragBlocks={FragBlocks}",
+            commandType, policy, SelectionStart, SelectionLength, fragment.Blocks.Count);
         if (IsRichStructuredDocument() &&
             RichGuardedFragmentCommands.Contains(commandType) &&
             !IsFullDocumentSelection())
         {
             RecordOperation("Guard", $"ReplaceSelectionWithFragment->{commandType}:BlockedInRichMode");
+            Log.Warning("[RichTextBox] ReplaceSelectionWithFragment - blocked in rich mode");
             return;
         }
 
@@ -4873,6 +5103,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         Func<FlowDocument, int, int, int, bool> applyMutation,
         Action<FlowDocument, int, int, int>? postApply = null)
     {
+        Log.Debug("[RichTextBox] ApplyStructuralEdit called - reason={Reason}, policy={Policy}", reason, policy);
         var editStart = Stopwatch.GetTimestamp();
         var undoDepthBefore = _undoManager.UndoDepth;
         var redoDepthBefore = _undoManager.RedoDepth;
@@ -4884,6 +5115,7 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         var afterDocument = DocumentEditing.CloneDocument(Document);
         if (!applyMutation(afterDocument, selectionStart, selectionLength, _caretIndex))
         {
+            Log.Debug("[RichTextBox] ApplyStructuralEdit - mutation returned false");
             return;
         }
 
@@ -5120,6 +5352,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
             return;
         }
 
+        Log.Debug("[RichTextBox] SetHoveredHyperlink changing from {OldHasHyperlink} to {NewHasHyperlink}",
+            _hoveredHyperlink != null, hyperlink != null);
         if (_hoveredHyperlink != null)
         {
             _hoveredHyperlink.IsMouseOver = false;
@@ -5143,11 +5377,13 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
     private void ApplyHyperlinkImplicitStyles()
     {
+        Log.Debug("[RichTextBox] ApplyHyperlinkImplicitStyles started - trackedCount={TrackedCount}", _appliedImplicitHyperlinkStyles.Count);
         var currentHyperlinks = new HashSet<Hyperlink>();
         Style? implicitStyle = null;
         if (TryFindResource(typeof(Hyperlink), out var resource) && resource is Style hyperlinkStyle)
         {
             implicitStyle = hyperlinkStyle;
+            Log.Debug("[RichTextBox] ApplyHyperlinkImplicitStyles - found implicit style");
         }
 
         foreach (var hyperlink in DocumentViewportController.EnumerateHyperlinks(Document))
@@ -5172,11 +5408,14 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
 
         if (_hoveredHyperlink != null && !currentHyperlinks.Contains(_hoveredHyperlink))
         {
+            Log.Debug("[RichTextBox] ApplyHyperlinkImplicitStyles - clearing hovered hyperlink");
             _hoveredHyperlink = null;
         }
 
         _layoutCache.Invalidate();
         InvalidateVisualWithReason("HyperlinkImplicitStyleChanged");
+        Log.Debug("[RichTextBox] ApplyHyperlinkImplicitStyles completed - currentCount={CurrentCount}, staleCount={StaleCount}",
+            currentHyperlinks.Count, staleHyperlinks.Count);
     }
 
     private void ApplyHyperlinkImplicitStyle(Hyperlink hyperlink, Style? implicitStyle)
@@ -5372,10 +5611,12 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         if (!containsHostedVisualChildren && _layoutCache.TryGet(key, out var cached))
         {
             _perfTracker.RecordLayoutCacheHit();
+            Log.Debug("[RichTextBox] BuildOrGetLayout - cache hit, width={Width}", normalizedWidth);
             return cached;
         }
 
         _perfTracker.RecordLayoutCacheMiss();
+        Log.Debug("[RichTextBox] BuildOrGetLayout - cache miss, building layout, width={Width}", normalizedWidth);
         var buildStart = Stopwatch.GetTimestamp();
         var settings = new DocumentLayoutSettings(
             AvailableWidth: normalizedWidth,
@@ -5394,6 +5635,8 @@ public partial class RichTextBox : Control, ITextInputControl, IRenderDirtyBound
         }
         var buildMs = Stopwatch.GetElapsedTime(buildStart).TotalMilliseconds;
         _perfTracker.RecordLayoutBuild(buildMs);
+        Log.Debug("[RichTextBox] BuildOrGetLayout - layout built in {BuildMs:F2}ms, lines={LineCount}",
+            buildMs, built.Lines.Count);
         return built;
     }
 

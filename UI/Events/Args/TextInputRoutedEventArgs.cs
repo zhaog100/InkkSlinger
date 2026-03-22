@@ -1,3 +1,5 @@
+using InkkSlinger.Logging;
+
 namespace InkkSlinger;
 
 public sealed class TextInputRoutedEventArgs : RoutedEventArgs

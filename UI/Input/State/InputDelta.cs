@@ -1,9 +1,12 @@
 using System.Collections.Generic;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 public sealed class InputDelta
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor<InputDelta>();
+
     public required InputSnapshot Previous { get; init; }
 
     public required InputSnapshot Current { get; init; }
@@ -30,16 +33,26 @@ public sealed class InputDelta
 
     public required bool MiddleReleased { get; init; }
 
-    public bool IsEmpty =>
-        !PointerMoved &&
-        WheelDelta == 0 &&
-        !LeftPressed &&
-        !LeftReleased &&
-        !RightPressed &&
-        !RightReleased &&
-        !MiddlePressed &&
-        !MiddleReleased &&
-        PressedKeys.Count == 0 &&
-        ReleasedKeys.Count == 0 &&
-        TextInput.Count == 0;
+    public bool IsEmpty
+    {
+        [System.Diagnostics.DebuggerStepThrough]
+        get
+        {
+            Log.Debug("[InputDelta] IsEmpty getter accessed");
+            var result = !PointerMoved &&
+                WheelDelta == 0 &&
+                !LeftPressed &&
+                !LeftReleased &&
+                !RightPressed &&
+                !RightReleased &&
+                !MiddlePressed &&
+                !MiddleReleased &&
+                PressedKeys.Count == 0 &&
+                ReleasedKeys.Count == 0 &&
+                TextInput.Count == 0;
+            Log.Debug("[InputDelta] IsEmpty returning {IsEmpty}, PointerMoved={PointerMoved}, WheelDelta={WheelDelta}, LeftPressed={LeftPressed}, LeftReleased={LeftReleased}, RightPressed={RightPressed}, RightReleased={RightReleased}, MiddlePressed={MiddlePressed}, MiddleReleased={MiddleReleased}, PressedKeys.Count={PressedKeysCount}, ReleasedKeys.Count={ReleasedKeysCount}, TextInput.Count={TextInputCount}",
+                result, PointerMoved, WheelDelta, LeftPressed, LeftReleased, RightPressed, RightReleased, MiddlePressed, MiddleReleased, PressedKeys.Count, ReleasedKeys.Count, TextInput.Count);
+            return result;
+        }
+    }
 }

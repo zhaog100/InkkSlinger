@@ -1,10 +1,12 @@
 using System;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 public sealed class Label : ContentControl
 {
     private static readonly Lazy<Style> DefaultLabelStyle = new(BuildDefaultLabelStyle);
+    private static readonly Serilog.ILogger Log = Logger.GetFor<Label>();
 
     public static readonly DependencyProperty TargetProperty =
         DependencyProperty.Register(
@@ -23,94 +25,213 @@ public sealed class Label : ContentControl
 
     public Label()
     {
-        Focusable = false;
+        Log.Debug("[Label] Label constructor entered");
+        try
+        {
+            Focusable = false;
+            Log.Debug("[Label] Label constructor completed, Focusable=false");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[Label] Label constructor failed");
+            throw;
+        }
     }
 
     public UIElement? Target
     {
-        get => GetValue<UIElement>(TargetProperty);
-        set => SetValue(TargetProperty, value);
+        get
+        {
+            var value = GetValue<UIElement>(TargetProperty);
+            Log.Debug("[Label] Target getter returned {Target}", value);
+            return value;
+        }
+        set
+        {
+            Log.Debug("[Label] Target setter called with {NewTarget}", value);
+            SetValue(TargetProperty, value);
+        }
     }
 
     internal UIElement? ResolveAccessKeyTarget()
     {
-        return Target ?? this;
+        Log.Debug("[Label] ResolveAccessKeyTarget entered");
+        try
+        {
+            if (Target != null)
+            {
+                Log.Debug("[Label] ResolveAccessKeyTarget returning explicit Target={Target}", Target);
+                return Target;
+            }
+            Log.Debug("[Label] ResolveAccessKeyTarget returning this={This}", this);
+            return this;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[Label] ResolveAccessKeyTarget failed");
+            throw;
+        }
     }
 
     internal string GetAutomationContentText()
     {
-        return ExtractAutomationText(Content);
+        Log.Debug("[Label] GetAutomationContentText entered");
+        try
+        {
+            var result = ExtractAutomationText(Content);
+            Log.Debug("[Label] GetAutomationContentText completed with result={Result}", result);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[Label] GetAutomationContentText failed");
+            throw;
+        }
     }
 
     protected override Style? GetFallbackStyle()
     {
-        return DefaultLabelStyle.Value;
+        Log.Debug("[Label] GetFallbackStyle entered");
+        try
+        {
+            var result = DefaultLabelStyle.Value;
+            Log.Debug("[Label] GetFallbackStyle completed, returning default style");
+            return result;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[Label] GetFallbackStyle failed");
+            throw;
+        }
     }
 
     private void OnTargetChanged(UIElement? oldTarget, UIElement? newTarget)
     {
-        if (oldTarget != null &&
-            ReferenceEquals(AutomationProperties.GetLabeledBy(oldTarget), this))
+        Log.Debug("[Label] OnTargetChanged entered with oldTarget={OldTarget}, newTarget={NewTarget}", oldTarget, newTarget);
+        try
         {
-            AutomationProperties.SetLabeledBy(oldTarget, null);
-        }
+            if (oldTarget != null &&
+                ReferenceEquals(AutomationProperties.GetLabeledBy(oldTarget), this))
+            {
+                Log.Debug("[Label] OnTargetChanged clearing labeled-by reference on oldTarget={OldTarget}", oldTarget);
+                AutomationProperties.SetLabeledBy(oldTarget, null);
+            }
+            else
+            {
+                Log.Debug("[Label] OnTargetChanged skipping oldTarget clear, condition not met: oldTarget={OldTarget}, labeledBy={LabeledBy}",
+                    oldTarget, oldTarget != null ? AutomationProperties.GetLabeledBy(oldTarget) : null);
+            }
 
-        if (newTarget != null)
+            if (newTarget != null)
+            {
+                Log.Debug("[Label] OnTargetChanged setting labeled-by reference on newTarget={NewTarget} to this={This}", newTarget, this);
+                AutomationProperties.SetLabeledBy(newTarget, this);
+            }
+            else
+            {
+                Log.Debug("[Label] OnTargetChanged skipping newTarget assignment, newTarget is null");
+            }
+
+            Log.Debug("[Label] OnTargetChanged completed");
+        }
+        catch (Exception ex)
         {
-            AutomationProperties.SetLabeledBy(newTarget, this);
+            Log.Error(ex, "[Label] OnTargetChanged failed");
+            throw;
         }
     }
 
     private static Style BuildDefaultLabelStyle()
     {
-        var style = new Style(typeof(Label));
-        style.Setters.Add(new Setter(TemplateProperty, BuildDefaultLabelTemplate()));
-        return style;
+        Log.Debug("[Label] BuildDefaultLabelStyle entered");
+        try
+        {
+            var style = new Style(typeof(Label));
+            Log.Debug("[Label] BuildDefaultLabelStyle created new Style, adding template setter");
+            style.Setters.Add(new Setter(TemplateProperty, BuildDefaultLabelTemplate()));
+            Log.Debug("[Label] BuildDefaultLabelStyle completed, returning style");
+            return style;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[Label] BuildDefaultLabelStyle failed");
+            throw;
+        }
     }
 
     private static ControlTemplate BuildDefaultLabelTemplate()
     {
-        var template = new ControlTemplate(static _ =>
+        Log.Debug("[Label] BuildDefaultLabelTemplate entered");
+        try
         {
-            var border = new Border
+            var template = new ControlTemplate(static _ =>
             {
-                Name = "PART_Border"
+                Log.Debug("[Label] BuildDefaultLabelTemplate creating border with Name=PART_Border");
+                var border = new Border
+                {
+                    Name = "PART_Border"
+                };
+
+                border.Child = new ContentPresenter
+                {
+                    Name = "PART_ContentPresenter",
+                    ContentSource = nameof(Content),
+                    RecognizesAccessKey = true
+                };
+
+                Log.Debug("[Label] BuildDefaultLabelTemplate border setup completed");
+                return border;
+            })
+            {
+                TargetType = typeof(Label)
             };
 
-            border.Child = new ContentPresenter
-            {
-                Name = "PART_ContentPresenter",
-                ContentSource = nameof(Content),
-                RecognizesAccessKey = true
-            };
+            Log.Debug("[Label] BuildDefaultLabelTemplate binding PART_Border to BackgroundProperty");
+            template.BindTemplate("PART_Border", Border.BackgroundProperty, BackgroundProperty);
+            Log.Debug("[Label] BuildDefaultLabelTemplate binding PART_Border to BorderBrushProperty");
+            template.BindTemplate("PART_Border", Border.BorderBrushProperty, BorderBrushProperty);
+            Log.Debug("[Label] BuildDefaultLabelTemplate binding PART_Border to BorderThicknessProperty");
+            template.BindTemplate("PART_Border", Border.BorderThicknessProperty, BorderThicknessProperty);
+            Log.Debug("[Label] BuildDefaultLabelTemplate binding PART_Border to PaddingProperty");
+            template.BindTemplate("PART_Border", Border.PaddingProperty, PaddingProperty);
+            Log.Debug("[Label] BuildDefaultLabelTemplate binding PART_ContentPresenter to HorizontalContentAlignmentProperty");
+            template.BindTemplate("PART_ContentPresenter", ContentPresenter.HorizontalContentAlignmentProperty, HorizontalContentAlignmentProperty);
+            Log.Debug("[Label] BuildDefaultLabelTemplate binding PART_ContentPresenter to VerticalContentAlignmentProperty");
+            template.BindTemplate("PART_ContentPresenter", ContentPresenter.VerticalContentAlignmentProperty, VerticalContentAlignmentProperty);
 
-            return border;
-        })
+            Log.Debug("[Label] BuildDefaultLabelTemplate completed, returning ControlTemplate");
+            return template;
+        }
+        catch (Exception ex)
         {
-            TargetType = typeof(Label)
-        };
-
-        template.BindTemplate("PART_Border", Border.BackgroundProperty, BackgroundProperty);
-        template.BindTemplate("PART_Border", Border.BorderBrushProperty, BorderBrushProperty);
-        template.BindTemplate("PART_Border", Border.BorderThicknessProperty, BorderThicknessProperty);
-        template.BindTemplate("PART_Border", Border.PaddingProperty, PaddingProperty);
-        template.BindTemplate("PART_ContentPresenter", ContentPresenter.HorizontalContentAlignmentProperty, HorizontalContentAlignmentProperty);
-        template.BindTemplate("PART_ContentPresenter", ContentPresenter.VerticalContentAlignmentProperty, VerticalContentAlignmentProperty);
-
-        return template;
+            Log.Error(ex, "[Label] BuildDefaultLabelTemplate failed");
+            throw;
+        }
     }
 
     internal static string ExtractAutomationText(object? value)
     {
-        return value switch
+        Log.Debug("[Label] ExtractAutomationText entered with value={Value}", value);
+        try
         {
-            null => string.Empty,
-            string text => MenuAccessText.StripAccessMarkers(text),
-            AccessText accessText => accessText.DisplayText,
-            Label label => label.GetAutomationContentText(),
-            TextBlock textBlock => textBlock.Text,
-            ContentControl contentControl => ExtractAutomationText(contentControl.Content),
-            _ => value.ToString() ?? string.Empty
-        };
+            var result = value switch
+            {
+                null => string.Empty,
+                string text => MenuAccessText.StripAccessMarkers(text),
+                AccessText accessText => accessText.DisplayText,
+                Label label => label.GetAutomationContentText(),
+                TextBlock textBlock => textBlock.Text,
+                ContentControl contentControl => ExtractAutomationText(contentControl.Content),
+                _ => value.ToString() ?? string.Empty
+            };
+
+            Log.Debug("[Label] ExtractAutomationText pattern match result={Result}", result);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[Label] ExtractAutomationText failed");
+            throw;
+        }
     }
 }

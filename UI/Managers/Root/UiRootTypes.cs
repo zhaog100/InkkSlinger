@@ -1,6 +1,12 @@
 using System;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
+
+internal static partial class UiRootTypes
+{
+    private static readonly Serilog.ILogger Log = Logger.GetFor(typeof(UiRootTypes));
+}
 
 public enum UiInvalidationType
 {

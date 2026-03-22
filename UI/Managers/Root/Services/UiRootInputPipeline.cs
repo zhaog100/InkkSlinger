@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
@@ -53,6 +54,7 @@ public sealed partial class UiRoot
 
     private void RunInputAndEventsPhase(GameTime gameTime)
     {
+        Log.Debug("[UiRootInputPipeline] RunInputAndEventsPhase entered with gameTime={GameTime}", gameTime.TotalGameTime);
         _lastInputHitTestCount = 0;
         _lastInputRoutedEventCount = 0;
         _lastInputKeyEventCount = 0;
@@ -100,10 +102,12 @@ public sealed partial class UiRoot
         var captureStart = Stopwatch.GetTimestamp();
         var delta = _inputManager.Capture();
         _lastInputCaptureMs = Stopwatch.GetElapsedTime(captureStart).TotalMilliseconds;
+        Log.Debug("[UiRootInputPipeline] Input captured, IsEmpty={IsEmpty}", delta.IsEmpty);
         var dispatchStart = Stopwatch.GetTimestamp();
         ProcessInputDelta(delta);
         if (ShouldTickToolTipLifecycle())
         {
+            Log.Debug("[UiRootInputPipeline] Ticking tool tip lifecycle");
             var tooltipStart = Stopwatch.GetTimestamp();
             TickToolTipLifecycle(gameTime.ElapsedGameTime.TotalMilliseconds);
             _lastInputToolTipLifecycleMs = Stopwatch.GetElapsedTime(tooltipStart).TotalMilliseconds;
@@ -113,15 +117,19 @@ public sealed partial class UiRoot
         var updateStart = Stopwatch.GetTimestamp();
         RunFrameUpdateParticipants(gameTime);
         _lastVisualUpdateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
+        Log.Debug("[UiRootInputPipeline] RunInputAndEventsPhase completed");
     }
 
     internal void RunInputDeltaForTests(InputDelta delta)
     {
+        Log.Debug("[UiRootInputPipeline] RunInputDeltaForTests entered with delta, IsEmpty={IsEmpty}", delta.IsEmpty);
         RunInputDeltaForTests(delta, 0d);
+        Log.Debug("[UiRootInputPipeline] RunInputDeltaForTests completed");
     }
 
     internal void RunInputDeltaForTests(InputDelta delta, double elapsedMs)
     {
+        Log.Debug("[UiRootInputPipeline] RunInputDeltaForTests entered with delta, elapsedMs={ElapsedMs}", delta.IsEmpty, elapsedMs);
         _lastInputHitTestCount = 0;
         _lastInputRoutedEventCount = 0;
         _lastInputKeyEventCount = 0;
@@ -173,10 +181,12 @@ public sealed partial class UiRoot
             _lastInputToolTipLifecycleMs = Stopwatch.GetElapsedTime(tooltipStart).TotalMilliseconds;
         }
         _lastInputDispatchMs = Stopwatch.GetElapsedTime(dispatchStart).TotalMilliseconds;
+        Log.Debug("[UiRootInputPipeline] RunInputDeltaForTests completed");
     }
 
     private void ProcessInputDelta(InputDelta delta)
     {
+        Log.Debug("[UiRootInputPipeline] ProcessInputDelta entered, PointerPosition={PointerPosition}", delta.Current.PointerPosition);
         _inputState.LastPointerPosition = delta.Current.PointerPosition;
         _lastPointerResolvePath = "None";
         _lastPointerResolveHitTestMetrics = null;
@@ -184,6 +194,7 @@ public sealed partial class UiRoot
         _inputState.CurrentModifiers = GetModifiers(delta.Current.Keyboard);
         if (delta.IsEmpty)
         {
+            Log.Debug("[UiRootInputPipeline] Delta is empty, bypassing input processing");
             _lastPointerResolvePath = "NoInputBypass";
             _lastInputPointerDispatchMs = Stopwatch.GetElapsedTime(pointerStart).TotalMilliseconds;
             return;
@@ -193,6 +204,7 @@ public sealed partial class UiRoot
         var pointerResolveStart = Stopwatch.GetTimestamp();
         var clickHitTestsBeforeResolve = _lastInputHitTestCount;
         var pointerTarget = ResolvePointerTarget(delta);
+        Log.Debug("[UiRootInputPipeline] Pointer target resolved, path={Path}", _lastPointerResolvePath);
         if (delta.LeftPressed || delta.LeftReleased || delta.RightPressed || delta.RightReleased)
         {
             clickResolveHitTests = Math.Max(0, _lastInputHitTestCount - clickHitTestsBeforeResolve);
@@ -202,6 +214,7 @@ public sealed partial class UiRoot
         var pointerRouteTicks = 0L;
         if (delta.PointerMoved)
         {
+            Log.Debug("[UiRootInputPipeline] Processing pointer move");
             var moveHitTestsBefore = _lastInputHitTestCount;
             var previousHovered = _inputState.HoveredElement;
             var hoverStart = Stopwatch.GetTimestamp();
@@ -211,6 +224,7 @@ public sealed partial class UiRoot
             if (_inputState.CapturedPointerElement == null &&
                 TryResolveContextMenuMenuItemTarget(delta.Current.PointerPosition, pointerTarget, out var contextMenuHoverItem))
             {
+                Log.Debug("[UiRootInputPipeline] Handling context menu hover item pointer move");
                 var hoverHandleStart = Stopwatch.GetTimestamp();
                 contextMenuHoverItem.HandlePointerMoveFromInput();
                 _lastInputPointerMoveHandlerMs += Stopwatch.GetElapsedTime(hoverHandleStart).TotalMilliseconds;
@@ -226,6 +240,7 @@ public sealed partial class UiRoot
                                   !ReferenceEquals(previousHovered, _inputState.HoveredElement) ||
                                   _inputState.CapturedPointerElement != null);
             _lastInputPointerRouteOuterGateMs += Stopwatch.GetElapsedTime(outerGateStart).TotalMilliseconds;
+            Log.Debug("[UiRootInputPipeline] Should route move={ShouldRouteMove}, hasOpenContextMenu={HasOpenContextMenu}", shouldRouteMove, hasOpenContextMenu);
             if (shouldRouteMove)
             {
                 var routeStart = Stopwatch.GetTimestamp();
@@ -236,12 +251,14 @@ public sealed partial class UiRoot
             }
             if (UseSoftwareCursor)
             {
+                Log.Debug("[UiRootInputPipeline] Software cursor active, marking frame for redraw");
                 _mustDrawNextFrame = true;
             }
         }
 
         if (delta.LeftPressed)
         {
+            Log.Information("[UiRootInputPipeline] Left button pressed at {PointerPosition}", delta.Current.PointerPosition);
             DismissToolTipForPointerInteraction();
             _suppressCurrentLeftPressGesture = false;
             _lastClickDownTarget = pointerTarget;
@@ -263,6 +280,7 @@ public sealed partial class UiRoot
 
         if (delta.LeftReleased)
         {
+            Log.Information("[UiRootInputPipeline] Left button released at {PointerPosition}", delta.Current.PointerPosition);
             var routeStart = Stopwatch.GetTimestamp();
             DispatchMouseUp(pointerTarget, delta.Current.PointerPosition, MouseButton.Left);
             clickResolveHitTests = 0;
@@ -276,6 +294,7 @@ public sealed partial class UiRoot
 
         if (delta.RightPressed)
         {
+            Log.Information("[UiRootInputPipeline] Right button pressed at {PointerPosition}", delta.Current.PointerPosition);
             DismissToolTipForPointerInteraction();
             _suppressCurrentRightPressGesture = false;
             var routeStart = Stopwatch.GetTimestamp();
@@ -294,6 +313,7 @@ public sealed partial class UiRoot
 
         if (delta.MiddlePressed)
         {
+            Log.Information("[UiRootInputPipeline] Middle button pressed at {PointerPosition}", delta.Current.PointerPosition);
             DismissToolTipForPointerInteraction();
             _ = InputGestureService.Execute(
                 MouseButton.Middle,
@@ -304,6 +324,7 @@ public sealed partial class UiRoot
 
         if (delta.RightReleased)
         {
+            Log.Information("[UiRootInputPipeline] Right button released at {PointerPosition}", delta.Current.PointerPosition);
             var routeStart = Stopwatch.GetTimestamp();
             DispatchMouseUp(pointerTarget, delta.Current.PointerPosition, MouseButton.Right);
             clickResolveHitTests = 0;
@@ -312,6 +333,7 @@ public sealed partial class UiRoot
 
         if (delta.WheelDelta != 0)
         {
+            Log.Information("[UiRootInputPipeline] Mouse wheel delta={WheelDelta} at {PointerPosition}", delta.WheelDelta, delta.Current.PointerPosition);
             var routeStart = Stopwatch.GetTimestamp();
             DispatchMouseWheel(pointerTarget, delta.Current.PointerPosition, delta.WheelDelta);
             pointerRouteTicks += Stopwatch.GetTimestamp() - routeStart;
@@ -341,32 +363,39 @@ public sealed partial class UiRoot
 
         if (ShouldInvalidateCommandRequeryForInput(delta))
         {
+            Log.Debug("[UiRootInputPipeline] Invalidating command requery suggested");
             var commandRequeryStart = Stopwatch.GetTimestamp();
             CommandManager.InvalidateRequerySuggested();
             _lastInputCommandRequeryMs = Stopwatch.GetElapsedTime(commandRequeryStart).TotalMilliseconds;
         }
 
+        Log.Debug("[UiRootInputPipeline] ProcessInputDelta completed");
     }
 
     private static bool ShouldInvalidateCommandRequeryForInput(InputDelta delta)
     {
+        Log.Debug("[UiRootInputPipeline] ShouldInvalidateCommandRequeryForInput checking");
         if (delta.LeftPressed || delta.LeftReleased ||
             delta.RightPressed || delta.RightReleased ||
             delta.MiddlePressed || delta.MiddleReleased)
         {
+            Log.Debug("[UiRootInputPipeline] ShouldInvalidateCommandRequeryForInput returning true (mouse button state changed)");
             return true;
         }
 
         if (delta.PressedKeys.Count > 0 || delta.ReleasedKeys.Count > 0 || delta.TextInput.Count > 0)
         {
+            Log.Debug("[UiRootInputPipeline] ShouldInvalidateCommandRequeryForInput returning true (keyboard/text input present)");
             return true;
         }
 
+        Log.Debug("[UiRootInputPipeline] ShouldInvalidateCommandRequeryForInput returning false");
         return false;
     }
 
     private UIElement? ResolvePointerTarget(InputDelta delta)
     {
+        Log.Debug("[UiRootInputPipeline] ResolvePointerTarget entered");
         _lastPointerResolvePath = "None";
         _lastPointerResolveHitTestMetrics = null;
         var pointerPosition = delta.Current.PointerPosition;
@@ -374,8 +403,11 @@ public sealed partial class UiRoot
             delta.LeftPressed || delta.LeftReleased ||
             delta.RightPressed || delta.RightReleased;
 
+        Log.Debug("[UiRootInputPipeline] ResolvePointerTarget requiresPreciseTarget={RequiresPreciseTarget}", requiresPreciseTarget);
+
         if (_inputState.CapturedPointerElement != null)
         {
+            Log.Debug("[UiRootInputPipeline] ResolvePointerTarget using captured element");
             if (delta.LeftPressed || delta.LeftReleased)
             {
                 _clickCpuResolveCapturedCount++;
@@ -391,6 +423,7 @@ public sealed partial class UiRoot
             _hasLastClickUpPointerPosition &&
             Vector2.DistanceSquared(_lastClickUpPointerPosition, pointerPosition) <= ClickPointerReuseThresholdSquared)
         {
+            Log.Debug("[UiRootInputPipeline] ResolvePointerTarget reusing last click up target");
             _clickCpuResolveCachedCount++;
             return FinalizePointerResolve("ReuseLastClickUp", _lastClickUpTarget);
         }
@@ -402,6 +435,7 @@ public sealed partial class UiRoot
             _hasLastClickDownPointerPosition &&
             Vector2.DistanceSquared(_lastClickDownPointerPosition, pointerPosition) <= ClickPointerReuseThresholdSquared)
         {
+            Log.Debug("[UiRootInputPipeline] ResolvePointerTarget reusing last click down target");
             _clickCpuResolveCachedCount++;
             return FinalizePointerResolve("ReuseLastClickDown", _lastClickDownTarget);
         }
@@ -413,17 +447,20 @@ public sealed partial class UiRoot
             TryReuseCachedPointerResolveTarget(pointerPosition, out var cachedPointerTarget) &&
             cachedPointerTarget != null)
         {
+            Log.Debug("[UiRootInputPipeline] ResolvePointerTarget reusing cached pointer target");
             _clickCpuResolveCachedCount++;
             return FinalizePointerResolve("PointerResolveCacheReuse", cachedPointerTarget);
         }
 
         if (!requiresPreciseTarget)
         {
+            Log.Debug("[UiRootInputPipeline] ResolvePointerTarget checking context menu");
             var contextMenuCheckStart = Stopwatch.GetTimestamp();
             var hasOpenContextMenu = TryFindOpenContextMenu(out _);
             _lastInputPointerResolveContextMenuCheckMs += Stopwatch.GetElapsedTime(contextMenuCheckStart).TotalMilliseconds;
             if (hasOpenContextMenu)
             {
+                Log.Debug("[UiRootInputPipeline] ResolvePointerTarget found open context menu, doing hit test");
                 _lastInputHitTestCount++;
                 var contextMenuHitTestStart = Stopwatch.GetTimestamp();
                 var contextMenuHit = VisualTreeHelper.HitTest(_visualRoot, pointerPosition);
@@ -439,6 +476,7 @@ public sealed partial class UiRoot
             _lastInputPointerResolveHoverReuseCheckMs += Stopwatch.GetElapsedTime(hoverReuseCheckStart).TotalMilliseconds;
             if (canReuseHoveredTarget)
             {
+                Log.Debug("[UiRootInputPipeline] ResolvePointerTarget reusing hovered target");
                 // Do not refresh click-target reuse cache from hover-reuse paths.
                 // Hover can be stale while pointer moves without precise retargeting.
                 return FinalizePointerResolve("HoverReuse", _inputState.HoveredElement, updatePointerCache: false);
@@ -447,14 +485,17 @@ public sealed partial class UiRoot
 
         if (!requiresPreciseTarget && !delta.PointerMoved && delta.WheelDelta == 0)
         {
+            Log.Debug("[UiRootInputPipeline] ResolvePointerTarget returning hovered element with no input");
             return FinalizePointerResolve("HoverNoInput", _inputState.HoveredElement, updatePointerCache: false);
         }
 
         if (requiresPreciseTarget && !bypassClickTargetShortcuts)
         {
+            Log.Debug("[UiRootInputPipeline] ResolvePointerTarget doing precise click target resolution");
             if (TryResolveItemsHostContainerTarget(pointerPosition, out var fastContainerTarget, out _, out var skipCachedAnchorPaths) &&
                 fastContainerTarget != null)
             {
+                Log.Debug("[UiRootInputPipeline] ResolvePointerTarget using items host container fast path");
                 _clickCpuResolveCachedCount++;
                 return FinalizePointerResolve("ItemsHostContainerFastPath", fastContainerTarget);
             }
@@ -462,6 +503,7 @@ public sealed partial class UiRoot
             if (TryResolvePreciseClickTargetWithinHoveredSubtree(pointerPosition, out var hoveredSubtreeTarget) &&
                 hoveredSubtreeTarget != null)
             {
+                Log.Debug("[UiRootInputPipeline] ResolvePointerTarget using hovered subtree hit test");
                 _clickCpuResolveHoveredCount++;
                 return FinalizePointerResolve("HoveredSubtreeHitTest", hoveredSubtreeTarget);
             }
@@ -470,6 +512,7 @@ public sealed partial class UiRoot
                 TryResolvePreciseClickTargetWithinAnchorSubtree(_cachedClickTarget, pointerPosition, out var cachedAnchorTarget) &&
                 cachedAnchorTarget != null)
             {
+                Log.Debug("[UiRootInputPipeline] ResolvePointerTarget using cached anchor subtree hit test");
                 _clickCpuResolveCachedCount++;
                 return FinalizePointerResolve("CachedAnchorSubtreeHitTest", cachedAnchorTarget);
             }
@@ -479,6 +522,7 @@ public sealed partial class UiRoot
                 TryResolveClickTargetFromCandidate(_cachedClickTarget, pointerPosition, out var cachedClickTarget) &&
                 cachedClickTarget != null)
             {
+                Log.Debug("[UiRootInputPipeline] ResolvePointerTarget using cached click candidate");
                 _clickCpuResolveCachedCount++;
                 return FinalizePointerResolve("CachedClickCandidate", cachedClickTarget);
             }
@@ -486,6 +530,7 @@ public sealed partial class UiRoot
             if (TryResolveClickTargetFromHovered(pointerPosition, out var hoveredClickTarget) &&
                 hoveredClickTarget != null)
             {
+                Log.Debug("[UiRootInputPipeline] ResolvePointerTarget using hovered click candidate");
                 _clickCpuResolveHoveredCount++;
                 return FinalizePointerResolve("HoveredClickCandidate", hoveredClickTarget);
             }
@@ -495,6 +540,7 @@ public sealed partial class UiRoot
                 TryResolvePreciseClickTargetWithinAnchorSubtree(cachedHostAnchor, pointerPosition, out var cachedHostTarget) &&
                 cachedHostTarget != null)
             {
+                Log.Debug("[UiRootInputPipeline] ResolvePointerTarget using cached host subtree hit test");
                 _clickCpuResolveCachedCount++;
                 return FinalizePointerResolve("CachedHostSubtreeHitTest", cachedHostTarget);
             }
@@ -503,6 +549,7 @@ public sealed partial class UiRoot
                 TryResolveTopLevelSubtreeHitTest(pointerPosition, out var topLevelSubtreeTarget, out _) &&
                 topLevelSubtreeTarget != null)
             {
+                Log.Debug("[UiRootInputPipeline] ResolvePointerTarget using top level subtree hit test");
                 return FinalizePointerResolve("TopLevelSubtreeHitTest", topLevelSubtreeTarget);
             }
         }
@@ -514,6 +561,7 @@ public sealed partial class UiRoot
         }
 
         var finalPath = bypassClickTargetShortcuts ? "OverlayBypassHitTest" : "HitTest";
+        Log.Debug("[UiRootInputPipeline] ResolvePointerTarget doing final hit test, path={Path}", finalPath);
         var finalHitTestStart = Stopwatch.GetTimestamp();
         var hit = VisualTreeHelper.HitTest(_visualRoot, pointerPosition, out var metrics);
         _lastInputPointerResolveFinalHitTestMs += Stopwatch.GetElapsedTime(finalHitTestStart).TotalMilliseconds;
@@ -523,22 +571,28 @@ public sealed partial class UiRoot
 
     private bool ShouldBypassClickTargetShortcuts(Vector2 pointerPosition)
     {
+        Log.Debug("[UiRootInputPipeline] ShouldBypassClickTargetShortcuts checking overlay state");
         // Cached click-target shortcuts are unsafe while any overlay is open because
         // submenus can render outside root overlay bounds.
         _ = pointerPosition;
-        return TryGetTopOverlayCandidate(out _);
+        var result = TryGetTopOverlayCandidate(out _);
+        Log.Debug("[UiRootInputPipeline] ShouldBypassClickTargetShortcuts returning {Result}", result);
+        return result;
     }
 
     private bool TryReuseCachedPointerResolveTarget(Vector2 pointerPosition, out UIElement? target)
     {
+        Log.Debug("[UiRootInputPipeline] TryReuseCachedPointerResolveTarget entered");
         target = null;
         if (!_hasCachedPointerResolveTarget || _cachedPointerResolveTarget == null)
         {
+            Log.Debug("[UiRootInputPipeline] TryReuseCachedPointerResolveTarget no cached target");
             return false;
         }
 
         if (!IsElementConnectedToVisualRoot(_cachedPointerResolveTarget))
         {
+            Log.Debug("[UiRootInputPipeline] TryReuseCachedPointerResolveTarget cached target disconnected, clearing");
             _hasCachedPointerResolveTarget = false;
             _cachedPointerResolveTarget = null;
             return false;
@@ -546,23 +600,28 @@ public sealed partial class UiRoot
 
         if (Vector2.DistanceSquared(_cachedPointerResolvePointerPosition, pointerPosition) > ClickPointerReuseThresholdSquared)
         {
+            Log.Debug("[UiRootInputPipeline] TryReuseCachedPointerResolveTarget pointer moved too far");
             return false;
         }
 
         var stateStamp = GetPointerResolveStateStamp();
         if (stateStamp != _cachedPointerResolveStateStamp)
         {
+            Log.Debug("[UiRootInputPipeline] TryReuseCachedPointerResolveTarget state stamp mismatch");
             return false;
         }
 
+        Log.Debug("[UiRootInputPipeline] TryReuseCachedPointerResolveTarget cache hit");
         target = _cachedPointerResolveTarget;
         return true;
     }
 
     private void UpdateCachedPointerResolveTarget(Vector2 pointerPosition, UIElement? target)
     {
+        Log.Debug("[UiRootInputPipeline] UpdateCachedPointerResolveTarget entered with target={TargetType}", target?.GetType().Name ?? "null");
         if (target == null || !IsElementConnectedToVisualRoot(target))
         {
+            Log.Debug("[UiRootInputPipeline] UpdateCachedPointerResolveTarget clearing cache");
             _hasCachedPointerResolveTarget = false;
             _cachedPointerResolveTarget = null;
             return;
@@ -572,10 +631,12 @@ public sealed partial class UiRoot
         _cachedPointerResolvePointerPosition = pointerPosition;
         _cachedPointerResolveStateStamp = GetPointerResolveStateStamp();
         _hasCachedPointerResolveTarget = true;
+        Log.Debug("[UiRootInputPipeline] UpdateCachedPointerResolveTarget cached target updated");
     }
 
     private UIElement? FinalizePointerResolve(string path, UIElement? target, bool updatePointerCache = true)
     {
+        Log.Debug("[UiRootInputPipeline] FinalizePointerResolve path={Path}, target={TargetType}, updateCache={UpdateCache}", path, target?.GetType().Name ?? "null", updatePointerCache);
         _lastPointerResolvePath = path;
         if (updatePointerCache)
         {
@@ -591,14 +652,17 @@ public sealed partial class UiRoot
 
     private void UpdateHover(UIElement? hovered)
     {
+        Log.Debug("[UiRootInputPipeline] UpdateHover entered with hovered={HoveredType}", hovered?.GetType().Name ?? "null");
         hovered = ResolveHostedHoverTargetWithinTextInputSubtree(hovered);
         hovered = PromoteHoverTarget(hovered);
         var previousHovered = _inputState.HoveredElement;
         if (ReferenceEquals(previousHovered, hovered))
         {
+            Log.Debug("[UiRootInputPipeline] UpdateHover early exit - same element");
             return;
         }
 
+        Log.Debug("[UiRootInputPipeline] UpdateHover changing from {PreviousType} to {NewType}", previousHovered?.GetType().Name ?? "null", hovered?.GetType().Name ?? "null");
         SetHoverState(previousHovered, isMouseOver: false);
 
         _inputState.HoveredElement = hovered;
@@ -609,6 +673,7 @@ public sealed partial class UiRoot
         var pointerPosition = _inputState.LastPointerPosition;
         if (previousHovered != null)
         {
+            Log.Debug("[UiRootInputPipeline] UpdateHover raising MouseLeave on {Type}", previousHovered.GetType().Name);
             _lastInputRoutedEventCount++;
             previousHovered.RaiseRoutedEventInternal(
                 UIElement.MouseLeaveEvent,
@@ -617,6 +682,7 @@ public sealed partial class UiRoot
 
         if (hovered != null)
         {
+            Log.Debug("[UiRootInputPipeline] UpdateHover raising MouseEnter on {Type}", hovered.GetType().Name);
             _lastInputRoutedEventCount++;
             hovered.RaiseRoutedEventInternal(
                 UIElement.MouseEnterEvent,
@@ -628,24 +694,30 @@ public sealed partial class UiRoot
 
     private UIElement? ResolveHostedHoverTargetWithinTextInputSubtree(UIElement? hovered)
     {
+        Log.Debug("[UiRootInputPipeline] ResolveHostedHoverTargetWithinTextInputSubtree entered with hovered={HoveredType}", hovered?.GetType().Name ?? "null");
         if (hovered == null)
         {
+            Log.Debug("[UiRootInputPipeline] ResolveHostedHoverTargetWithinTextInputSubtree returning null (hovered is null)");
             return null;
         }
 
         if (!TryResolveHoverTargetWithinTextInputSubtree(hovered, _inputState.LastPointerPosition, out var hostedHoverTarget) ||
             hostedHoverTarget == null)
         {
+            Log.Debug("[UiRootInputPipeline] ResolveHostedHoverTargetWithinTextInputSubtree returning original hovered");
             return hovered;
         }
 
+        Log.Debug("[UiRootInputPipeline] ResolveHostedHoverTargetWithinTextInputSubtree returning hosted target {Type}", hostedHoverTarget.GetType().Name);
         return hostedHoverTarget;
     }
 
     private UIElement? PromoteHoverTarget(UIElement? hovered)
     {
+        Log.Debug("[UiRootInputPipeline] PromoteHoverTarget entered with hovered={HoveredType}", hovered?.GetType().Name ?? "null");
         if (hovered == null)
         {
+            Log.Debug("[UiRootInputPipeline] PromoteHoverTarget returning null (hovered is null)");
             return hovered;
         }
 
@@ -653,10 +725,12 @@ public sealed partial class UiRoot
         {
             if (IsHoverHostElement(current))
             {
+                Log.Debug("[UiRootInputPipeline] PromoteHoverTarget promoting to {Type}", current.GetType().Name);
                 return current;
             }
         }
 
+        Log.Debug("[UiRootInputPipeline] PromoteHoverTarget no promotion needed");
         return hovered;
     }
 
@@ -667,6 +741,7 @@ public sealed partial class UiRoot
 
     private static void SetHoverState(UIElement? element, bool isMouseOver)
     {
+        Log.Debug("[UiRootInputPipeline] SetHoverState element={ElementType}, isMouseOver={IsMouseOver}", element?.GetType().Name ?? "null", isMouseOver);
         switch (element)
         {
             case null:
@@ -695,6 +770,7 @@ public sealed partial class UiRoot
             {
                 if (listBoxItem.IsMouseOver != isMouseOver)
                 {
+                    Log.Debug("[UiRootInputPipeline] SetHoverState ListBoxItem IsMouseOver changing to {IsMouseOver}", isMouseOver);
                     listBoxItem.IsMouseOver = isMouseOver;
                 }
                 return;
@@ -703,6 +779,7 @@ public sealed partial class UiRoot
             {
                 if (dataGridRow.IsMouseOver != isMouseOver)
                 {
+                    Log.Debug("[UiRootInputPipeline] SetHoverState DataGridRow IsMouseOver changing to {IsMouseOver}", isMouseOver);
                     dataGridRow.IsMouseOver = isMouseOver;
                 }
                 return;
@@ -711,6 +788,7 @@ public sealed partial class UiRoot
             {
                 if (tabItem.IsMouseOver != isMouseOver)
                 {
+                    Log.Debug("[UiRootInputPipeline] SetHoverState TabItem IsMouseOver changing to {IsMouseOver}", isMouseOver);
                     tabItem.IsMouseOver = isMouseOver;
                 }
                 return;
@@ -719,6 +797,7 @@ public sealed partial class UiRoot
             {
                 if (treeViewItem.IsMouseOver != isMouseOver)
                 {
+                    Log.Debug("[UiRootInputPipeline] SetHoverState TreeViewItem IsMouseOver changing to {IsMouseOver}", isMouseOver);
                     treeViewItem.IsMouseOver = isMouseOver;
                 }
                 return;
@@ -728,17 +807,22 @@ public sealed partial class UiRoot
 
     private void DismissToolTipForPointerInteraction()
     {
+        Log.Debug("[UiRootInputPipeline] DismissToolTipForPointerInteraction entered");
         _toolTipHoverTarget = null;
         _toolTipHoverElapsedMs = 0d;
         CloseActiveToolTip();
+        Log.Debug("[UiRootInputPipeline] DismissToolTipForPointerInteraction completed");
     }
 
     private void UpdateToolTipHoverTarget(UIElement? hovered)
     {
+        Log.Debug("[UiRootInputPipeline] UpdateToolTipHoverTarget entered with hovered={HoveredType}", hovered?.GetType().Name ?? "null");
         if (TryResolveToolTipSourceFromHover(hovered, out var resolvedTarget))
         {
+            Log.Debug("[UiRootInputPipeline] UpdateToolTipHoverTarget resolved tooltip source {Type}", resolvedTarget.GetType().Name);
             if (ReferenceEquals(_toolTipHoverTarget, resolvedTarget))
             {
+                Log.Debug("[UiRootInputPipeline] UpdateToolTipHoverTarget same target, no change");
                 return;
             }
 
@@ -747,12 +831,14 @@ public sealed partial class UiRoot
             if (_activeToolTipTarget != null &&
                 !ReferenceEquals(_activeToolTipTarget, resolvedTarget))
             {
+                Log.Debug("[UiRootInputPipeline] UpdateToolTipHoverTarget different target, closing active tooltip");
                 CloseActiveToolTip();
             }
 
             return;
         }
 
+        Log.Debug("[UiRootInputPipeline] UpdateToolTipHoverTarget no tooltip source found");
         _toolTipHoverTarget = null;
         _toolTipHoverElapsedMs = 0d;
         CloseActiveToolTip();
@@ -760,39 +846,49 @@ public sealed partial class UiRoot
 
     private bool ShouldTickToolTipLifecycle()
     {
-        return _activeToolTip != null ||
+        var result = _activeToolTip != null ||
                _toolTipHoverTarget != null ||
                _timeSinceToolTipClosedMs != double.PositiveInfinity;
+        Log.Debug("[UiRootInputPipeline] ShouldTickToolTipLifecycle returning {Result}", result);
+        return result;
     }
 
     private void TickToolTipLifecycle(double elapsedMs)
     {
+        Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle entered with elapsedMs={ElapsedMs}", elapsedMs);
         if (_timeSinceToolTipClosedMs != double.PositiveInfinity)
         {
             _timeSinceToolTipClosedMs += elapsedMs;
+            Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle time since closed: {TimeSinceClosed}ms", _timeSinceToolTipClosedMs);
         }
 
         if (_activeToolTip != null)
         {
+            Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle active tooltip present");
             if (!_activeToolTip.IsOpen)
             {
+                Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle active tooltip closed, closing");
                 CloseActiveToolTip();
                 return;
             }
 
             _activeToolTipElapsedMs += elapsedMs;
+            Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle active tooltip elapsed: {ElapsedMs}ms", _activeToolTipElapsedMs);
             if (_activeToolTipTarget == null ||
                 !IsElementConnectedToVisualRoot(_activeToolTipTarget) ||
                 !_activeToolTipTarget.IsEnabled ||
                 !ReferenceEquals(_toolTipHoverTarget, _activeToolTipTarget))
             {
+                Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle active tooltip target invalid, closing");
                 CloseActiveToolTip();
                 return;
             }
 
             var showDuration = ToolTipService.GetShowDuration(_activeToolTipTarget);
+            Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle showDuration={ShowDuration}ms, elapsed={ElapsedMs}ms", showDuration, _activeToolTipElapsedMs);
             if (_activeToolTipElapsedMs >= showDuration)
             {
+                Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle show duration reached, closing tooltip");
                 _toolTipHoverTarget = null;
                 _toolTipHoverElapsedMs = 0d;
                 CloseActiveToolTip();
@@ -805,6 +901,7 @@ public sealed partial class UiRoot
             !IsElementConnectedToVisualRoot(_toolTipHoverTarget) ||
             !_toolTipHoverTarget.IsEnabled)
         {
+            Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle no valid hover target for new tooltip");
             return;
         }
 
@@ -812,6 +909,7 @@ public sealed partial class UiRoot
         var betweenDelay = ToolTipService.GetBetweenShowDelay(_toolTipHoverTarget);
         var requiredDelay = _timeSinceToolTipClosedMs <= betweenDelay ? 0 : initialDelay;
         _toolTipHoverElapsedMs += elapsedMs;
+        Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle requiredDelay={RequiredDelay}ms, hoverElapsed={HoverElapsedMs}ms", requiredDelay, _toolTipHoverElapsedMs);
         if (_toolTipHoverElapsedMs < requiredDelay)
         {
             return;
@@ -820,15 +918,18 @@ public sealed partial class UiRoot
         if (!TryBuildToolTipForTarget(_toolTipHoverTarget, out var tooltip) ||
             tooltip == null)
         {
+            Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle could not build tooltip");
             return;
         }
 
         var host = FindHostPanelForElement(_toolTipHoverTarget);
         if (host == null)
         {
+            Log.Debug("[UiRootInputPipeline] TickToolTipLifecycle no host panel found");
             return;
         }
 
+        Log.Information("[UiRootInputPipeline] TickToolTipLifecycle showing tooltip for {TargetType}", _toolTipHoverTarget.GetType().Name);
         tooltip.ShowFor(host, _toolTipHoverTarget);
         _activeToolTip = tooltip;
         _activeToolTipTarget = _toolTipHoverTarget;
@@ -884,11 +985,14 @@ public sealed partial class UiRoot
 
     private void CloseActiveToolTip()
     {
+        Log.Debug("[UiRootInputPipeline] CloseActiveToolTip entered");
         if (_activeToolTip == null)
         {
+            Log.Debug("[UiRootInputPipeline] CloseActiveToolTip no active tooltip");
             return;
         }
 
+        Log.Information("[UiRootInputPipeline] CloseActiveToolTip closing tooltip");
         _activeToolTip.Close();
         _activeToolTip = null;
         _activeToolTipTarget = null;
@@ -898,9 +1002,11 @@ public sealed partial class UiRoot
 
     private void DispatchPointerMove(UIElement? target, Vector2 pointerPosition)
     {
+        Log.Debug("[UiRootInputPipeline] DispatchPointerMove entered target={TargetType}, position={Position}", target?.GetType().Name ?? "null", pointerPosition);
         var routedTarget = _inputState.CapturedPointerElement ?? target;
         if (routedTarget == null)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchPointerMove no routed target, early exit");
             return;
         }
 
@@ -918,6 +1024,7 @@ public sealed partial class UiRoot
 
         if (_inputState.CapturedPointerElement is DataGrid dragDataGrid)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling DataGrid capture");
             var handlerStart = Stopwatch.GetTimestamp();
             dragDataGrid.HandlePointerMoveFromInput(pointerPosition);
             var elapsed = Stopwatch.GetElapsedTime(handlerStart).TotalMilliseconds;
@@ -926,6 +1033,7 @@ public sealed partial class UiRoot
         }
         else if (_inputState.CapturedPointerElement is ITextInputControl dragTextInput)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling ITextInputControl capture");
             var handlerStart = Stopwatch.GetTimestamp();
             dragTextInput.HandlePointerMoveFromInput(pointerPosition);
             var elapsed = Stopwatch.GetElapsedTime(handlerStart).TotalMilliseconds;
@@ -934,6 +1042,7 @@ public sealed partial class UiRoot
         }
         else if (_inputState.CapturedPointerElement is Thumb dragThumb)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling Thumb capture");
             var handlerStart = Stopwatch.GetTimestamp();
             dragThumb.HandlePointerMoveFromInput(pointerPosition);
             var elapsed = Stopwatch.GetElapsedTime(handlerStart).TotalMilliseconds;
@@ -941,6 +1050,7 @@ public sealed partial class UiRoot
         }
         else if (_inputState.CapturedPointerElement is GridSplitter dragGridSplitter)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling GridSplitter capture");
             var handlerStart = Stopwatch.GetTimestamp();
             dragGridSplitter.HandlePointerMoveFromInput(pointerPosition);
             var elapsed = Stopwatch.GetElapsedTime(handlerStart).TotalMilliseconds;
@@ -948,6 +1058,7 @@ public sealed partial class UiRoot
         }
         else if (_inputState.CapturedPointerElement is ScrollViewer dragScrollViewer)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling ScrollViewer capture");
             var handlerStart = Stopwatch.GetTimestamp();
             dragScrollViewer.HandlePointerMoveFromInput(pointerPosition);
             var elapsed = Stopwatch.GetElapsedTime(handlerStart).TotalMilliseconds;
@@ -956,6 +1067,7 @@ public sealed partial class UiRoot
         }
         else if (_inputState.CapturedPointerElement is Slider dragSlider)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling Slider capture");
             var handlerStart = Stopwatch.GetTimestamp();
             dragSlider.HandlePointerMoveFromInput(pointerPosition);
             var elapsed = Stopwatch.GetElapsedTime(handlerStart).TotalMilliseconds;
@@ -964,6 +1076,7 @@ public sealed partial class UiRoot
         }
         else if (_inputState.CapturedPointerElement is Popup dragPopup)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling Popup capture");
             var handlerStart = Stopwatch.GetTimestamp();
             dragPopup.HandlePointerMoveFromInput(pointerPosition);
             var elapsed = Stopwatch.GetElapsedTime(handlerStart).TotalMilliseconds;
@@ -974,6 +1087,7 @@ public sealed partial class UiRoot
         {
             if (target is IHyperlinkHoverHost hyperlinkHoverHost)
             {
+                Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling hyperlink hover host");
                 var handlerStart = Stopwatch.GetTimestamp();
                 hyperlinkHoverHost.UpdateHoveredHyperlinkFromPointer(pointerPosition);
                 var elapsed = Stopwatch.GetElapsedTime(handlerStart).TotalMilliseconds;
@@ -984,6 +1098,7 @@ public sealed partial class UiRoot
             var resolved = TryResolveContextMenuMenuItemTarget(pointerPosition, target, out var contextMenuMenuItem);
             if (resolved)
             {
+                Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling context menu menu item");
                 var hoverHandleStart = Stopwatch.GetTimestamp();
                 contextMenuMenuItem.HandlePointerMoveFromInput();
                 var elapsed = Stopwatch.GetElapsedTime(hoverHandleStart).TotalMilliseconds;
@@ -995,6 +1110,7 @@ public sealed partial class UiRoot
 
             if (target is MenuItem menuItem)
             {
+                Log.Debug("[UiRootInputPipeline] DispatchPointerMove handling MenuItem");
                 var handlerStart = Stopwatch.GetTimestamp();
                 menuItem.HandlePointerMoveFromInput();
                 var handlerElapsed = Stopwatch.GetElapsedTime(handlerStart).TotalMilliseconds;
@@ -1013,13 +1129,16 @@ public sealed partial class UiRoot
         }
 
         _lastInputPointerMoveDispatchMs += Stopwatch.GetElapsedTime(dispatchStart).TotalMilliseconds;
+        Log.Debug("[UiRootInputPipeline] DispatchPointerMove completed");
     }
 
     private void DispatchMouseDown(UIElement? target, Vector2 pointerPosition, MouseButton button)
     {
+        Log.Debug("[UiRootInputPipeline] DispatchMouseDown target={TargetType}, position={Position}, button={Button}", target?.GetType().Name ?? "null", pointerPosition, button);
         if (TryFindMenuInMenuMode(out var activeMenu) &&
             (target == null || !activeMenu.ContainsElement(target)))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown closing menus in menu mode");
             activeMenu.CloseAllSubmenus(restoreFocus: true);
             TrySynchronizeMenuFocusRestore(activeMenu);
         }
@@ -1029,6 +1148,7 @@ public sealed partial class UiRoot
             preDismissComboBox.IsDropDownOpen &&
             preDismissComboBox.HandlePointerDownFromInput(pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown ComboBox handled pointer down");
             SetFocus(preDismissComboBox);
             return;
         }
@@ -1036,6 +1156,7 @@ public sealed partial class UiRoot
         var dismissResult = TryDismissOverlayOnOutsidePointerDown(pointerPosition, target);
         if (dismissResult.Consumed)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown overlay dismissed, suppressing gesture");
             if (button == MouseButton.Left)
             {
                 _suppressCurrentLeftPressGesture = true;
@@ -1052,6 +1173,7 @@ public sealed partial class UiRoot
 
         if (target == null)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown no target, early exit");
             return;
         }
 
@@ -1060,6 +1182,7 @@ public sealed partial class UiRoot
             TryFindAncestor<Button>(target, out var ancestorButton) &&
             ancestorButton != null)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown promoting to ancestor Button");
             target = ancestorButton;
         }
 
@@ -1098,6 +1221,7 @@ public sealed partial class UiRoot
 
         if (target is MenuItem menuItemTarget)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown handling MenuItem");
             _ = menuItemTarget.HandlePointerDownFromInput();
             if (menuItemTarget.OwnerMenu is { } ownerMenu)
             {
@@ -1109,6 +1233,7 @@ public sealed partial class UiRoot
         if (button == MouseButton.Left &&
             TryResolveContextMenuMenuItemTarget(pointerPosition, target, out var contextMenuMenuItem))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown handling context menu menu item");
             _ = contextMenuMenuItem.HandlePointerDownFromInput(); return;
         }
 
@@ -1119,61 +1244,74 @@ public sealed partial class UiRoot
         {
             if (captureDataGrid)
             {
+                Log.Debug("[UiRootInputPipeline] DispatchMouseDown DataGrid capturing pointer");
                 CapturePointer(dataGridFocusTarget);
             }
         }
         else if (button == MouseButton.Left && target is Button pressedButton)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown Button pressed");
             pressedButton.SetPressedFromInput(true);
             CapturePointer(target);
         }
         else if (button == MouseButton.Left && target is ComboBox comboBox &&
                  comboBox.HandlePointerDownFromInput(pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown ComboBox handled");
         }
         else if (button == MouseButton.Left && target is Popup popup &&
                  popup.HandlePointerDownFromInput(pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown Popup captured");
             CapturePointer(target);
         }
         else if (button == MouseButton.Left && target is Thumb thumb &&
                  thumb.HandlePointerDownFromInput(pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown Thumb captured");
             CapturePointer(target);
         }
         else if (button == MouseButton.Left && target is GridSplitter gridSplitter &&
                  gridSplitter.HandlePointerDownFromInput(pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown GridSplitter captured");
             CapturePointer(target);
         }
         else if (button == MouseButton.Left && target is Slider slider &&
                  slider.HandlePointerDownFromInput(pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown Slider captured");
             CapturePointer(target);
         }
         else if (button == MouseButton.Left &&
                  expanderTarget != null &&
                  expanderTarget.HandlePointerDownFromInput(pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown Expander captured");
             CapturePointer(expanderTarget);
         }
         else if (button == MouseButton.Left && textInputTarget is ITextInputControl textInput)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown ITextInputControl captured");
             textInput.HandlePointerDownFromInput(pointerPosition, extendSelection: (_inputState.CurrentModifiers & ModifierKeys.Shift) != 0);
             CapturePointer(textInputTarget);
         }
         else if (button == MouseButton.Left && target is ScrollViewer scrollViewer &&
                  scrollViewer.HandlePointerDownFromInput(pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseDown ScrollViewer captured");
             CapturePointer(scrollViewer);
         }
+        Log.Debug("[UiRootInputPipeline] DispatchMouseDown completed");
     }
 
     private void DispatchMouseUp(UIElement? target, Vector2 pointerPosition, MouseButton button)
     {
+        Log.Debug("[UiRootInputPipeline] DispatchMouseUp target={TargetType}, position={Position}, button={Button}", target?.GetType().Name ?? "null", pointerPosition, button);
         if (button == MouseButton.Left &&
             _suppressNextLeftReleaseAfterOverlayDismiss)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp suppressing left release after overlay dismiss");
             _suppressNextLeftReleaseAfterOverlayDismiss = false;
             return;
         }
@@ -1181,6 +1319,7 @@ public sealed partial class UiRoot
         if (button == MouseButton.Right &&
             _suppressNextRightReleaseAfterOverlayDismiss)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp suppressing right release after overlay dismiss");
             _suppressNextRightReleaseAfterOverlayDismiss = false;
             return;
         }
@@ -1188,6 +1327,7 @@ public sealed partial class UiRoot
         var routedTarget = _inputState.CapturedPointerElement ?? target;
         if (routedTarget == null)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp no routed target, early exit");
             return;
         }
 
@@ -1199,6 +1339,7 @@ public sealed partial class UiRoot
         routedTarget.RaiseRoutedEventInternal(UIElement.MouseUpEvent, new MouseRoutedEventArgs(UIElement.MouseUpEvent, pointerPosition, button, _inputState.CurrentModifiers));
         if (_inputState.CapturedPointerElement is DataGrid capturedDataGrid && button == MouseButton.Left)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp DataGrid handle pointer up");
             _ = capturedDataGrid.HandlePointerUpFromInput(pointerPosition);
         }
         else if (_inputState.CapturedPointerElement is Button pressedButton && button == MouseButton.Left)
@@ -1207,6 +1348,7 @@ public sealed partial class UiRoot
                                (target != null &&
                                 TryFindAncestor<Button>(target, out var ancestorButton) &&
                                 ReferenceEquals(ancestorButton, pressedButton));
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp Button released, shouldInvoke={ShouldInvoke}", shouldInvoke);
             pressedButton.SetPressedFromInput(false);
             if (shouldInvoke)
             {
@@ -1215,30 +1357,37 @@ public sealed partial class UiRoot
         }
         else if (_inputState.CapturedPointerElement is ITextInputControl textInput && button == MouseButton.Left)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp ITextInputControl handle pointer up");
             textInput.HandlePointerUpFromInput();
         }
         else if (_inputState.CapturedPointerElement is Thumb thumb && button == MouseButton.Left)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp Thumb handle pointer up");
             thumb.HandlePointerUpFromInput();
         }
         else if (_inputState.CapturedPointerElement is GridSplitter gridSplitter && button == MouseButton.Left)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp GridSplitter handle pointer up");
             gridSplitter.HandlePointerUpFromInput();
         }
         else if (_inputState.CapturedPointerElement is ScrollViewer scrollViewer && button == MouseButton.Left)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp ScrollViewer handle pointer up");
             scrollViewer.HandlePointerUpFromInput();
         }
         else if (_inputState.CapturedPointerElement is Slider slider && button == MouseButton.Left)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp Slider handle pointer up");
             slider.HandlePointerUpFromInput();
         }
         else if (_inputState.CapturedPointerElement is Expander expander && button == MouseButton.Left)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp Expander handle pointer up");
             expander.HandlePointerUpFromInput(pointerPosition);
         }
         else if (_inputState.CapturedPointerElement is Popup popup && button == MouseButton.Left)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp Popup handle pointer up");
             popup.HandlePointerUpFromInput(pointerPosition);
             if (!popup.IsOpen)
             {
@@ -1247,6 +1396,7 @@ public sealed partial class UiRoot
         }
         else if (_inputState.CapturedPointerElement == null && target is MenuItem menuItemTarget)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp MenuItem handle pointer up");
             _ = menuItemTarget.HandlePointerUpFromInput();
             if (menuItemTarget.OwnerMenu is { } ownerMenu)
             {
@@ -1265,25 +1415,31 @@ public sealed partial class UiRoot
 
         if (button == MouseButton.Right)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseUp right button, trying context menu");
             _ = TryOpenContextMenuFromPointer(target, pointerPosition);
         }
+        Log.Debug("[UiRootInputPipeline] DispatchMouseUp completed");
     }
 
     private void DispatchMouseWheel(UIElement? target, Vector2 pointerPosition, int delta)
     {
+        Log.Debug("[UiRootInputPipeline] DispatchMouseWheel target={TargetType}, position={Position}, delta={Delta}", target?.GetType().Name ?? "null", pointerPosition, delta);
         var resolvedTarget = target ?? _inputState.HoveredElement;
         if (resolvedTarget == null)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseWheel no resolved target, early exit");
             return;
         }
 
         EnsureCachedWheelTargetsAreCurrent(pointerPosition);
         if (_cachedWheelTextInputTarget != null)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseWheel using cached wheel text input target");
             resolvedTarget = _cachedWheelTextInputTarget;
         }
         else if (_cachedWheelScrollViewerTarget != null)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseWheel using cached wheel scroll viewer target");
             resolvedTarget = _cachedWheelScrollViewerTarget;
         }
 
@@ -1304,11 +1460,13 @@ public sealed partial class UiRoot
                                  !CanScrollViewerInWheelDirection(_cachedWheelScrollViewerTarget, delta);
         var shouldPreciseRetarget = needsPreciseTarget &&
                                     (!hasCachedWheelTarget || pointerMovedSinceLastWheel || cooldownElapsed || cachedViewerAtEdge);
+        Log.Debug("[UiRootInputPipeline] DispatchMouseWheel shouldPreciseRetarget={ShouldPreciseRetarget}", shouldPreciseRetarget);
         if (shouldPreciseRetarget)
         {
             if (TryFindWheelCapableTargetAtPointer(pointerPosition, out var fastWheelTarget) &&
                 fastWheelTarget != null)
             {
+                Log.Debug("[UiRootInputPipeline] DispatchMouseWheel using fast wheel target");
                 resolvedTarget = fastWheelTarget;
                 RefreshCachedWheelTargets(fastWheelTarget);
             }
@@ -1318,11 +1476,14 @@ public sealed partial class UiRoot
                 var preciseTarget = VisualTreeHelper.HitTest(_visualRoot, pointerPosition);
                 if (preciseTarget != null)
                 {
+                    Log.Debug("[UiRootInputPipeline] DispatchMouseWheel using precise hit test target");
                     resolvedTarget = preciseTarget;
                     RefreshCachedWheelTargets(preciseTarget);
                 }
                 else
-                { }
+                {
+                    Log.Debug("[UiRootInputPipeline] DispatchMouseWheel precise hit test returned null");
+                }
             }
 
             _lastWheelPreciseRetargetTimestamp = Stopwatch.GetTimestamp();
@@ -1339,6 +1500,7 @@ public sealed partial class UiRoot
         if (TryFindOpenContextMenu(out var openContextMenu) &&
             openContextMenu.HandleMouseWheelFromInput(pointerPosition, delta))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseWheel context menu handled wheel");
             RefreshHoverAfterWheelContentMutation(pointerPosition);
             TrackWheelPointerPosition(pointerPosition);
             return;
@@ -1346,6 +1508,7 @@ public sealed partial class UiRoot
 
         if (TryHandleTextInputWheel(_cachedWheelTextInputTarget, delta))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseWheel text input handled wheel");
             RefreshHoverAfterWheelContentMutation(pointerPosition);
             TrackWheelPointerPosition(pointerPosition);
             return;
@@ -1353,6 +1516,7 @@ public sealed partial class UiRoot
 
         if (_cachedWheelScrollViewerTarget != null)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseWheel cached scroll viewer handling");
             var cachedViewer = _cachedWheelScrollViewerTarget;
             var beforeHorizontal = cachedViewer.HorizontalOffset;
             var beforeVertical = cachedViewer.VerticalOffset;
@@ -1373,6 +1537,7 @@ public sealed partial class UiRoot
             textInput != null &&
             TryHandleTextInputWheel(textInput, delta))
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseWheel wheel text input ancestor handled wheel");
             _cachedWheelTextInputTarget = textInput;
             _cachedWheelScrollViewerTarget = null;
             TrackWheelPointerPosition(pointerPosition);
@@ -1381,6 +1546,7 @@ public sealed partial class UiRoot
 
         if (TryFindAncestor<ScrollViewer>(resolvedTarget, out var scrollViewer) && scrollViewer != null)
         {
+            Log.Debug("[UiRootInputPipeline] DispatchMouseWheel scroll viewer ancestor handling");
             _cachedWheelScrollViewerTarget = scrollViewer;
             _cachedWheelTextInputTarget = null;
             var handled = scrollViewer.HandleMouseWheelFromInput(delta);
@@ -1394,26 +1560,31 @@ public sealed partial class UiRoot
             }
         }
         TrackWheelPointerPosition(pointerPosition);
+        Log.Debug("[UiRootInputPipeline] DispatchMouseWheel completed");
     }
 
     private void RefreshHoverAfterWheel(Vector2 pointerPosition)
     {
+        Log.Debug("[UiRootInputPipeline] RefreshHoverAfterWheel entered position={Position}", pointerPosition);
         _hasCachedPointerResolveTarget = false;
         _cachedPointerResolveTarget = null;
 
         var existingHovered = _inputState.HoveredElement;
         if (existingHovered != null && PointerInsideHoveredTargetForReuse(existingHovered, pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] RefreshHoverAfterWheel can reuse existing hovered");
             return;
         }
 
         _lastInputHitTestCount++;
         var hoverTarget = VisualTreeHelper.HitTest(_visualRoot, pointerPosition);
+        Log.Debug("[UiRootInputPipeline] RefreshHoverAfterWheel hit test result={HitType}", hoverTarget?.GetType().Name ?? "null");
         UpdateHover(hoverTarget);
     }
 
     private void RefreshPointerTargetsAfterLayoutMutation()
     {
+        Log.Debug("[UiRootInputPipeline] RefreshPointerTargetsAfterLayoutMutation entered");
         _hasCachedPointerResolveTarget = false;
         _cachedPointerResolveTarget = null;
         _cachedClickTarget = null;
@@ -1424,10 +1595,12 @@ public sealed partial class UiRoot
         _cachedWheelTextInputTarget = null;
         _cachedWheelScrollViewerTarget = null;
         BumpPointerResolveStateVersion();
+        Log.Debug("[UiRootInputPipeline] RefreshPointerTargetsAfterLayoutMutation completed");
     }
 
     private void RefreshHoverAfterWheelContentMutation(Vector2 pointerPosition, UIElement? mutationRoot = null)
     {
+        Log.Debug("[UiRootInputPipeline] RefreshHoverAfterWheelContentMutation entered position={Position}, mutationRoot={RootType}", pointerPosition, mutationRoot?.GetType().Name ?? "null");
         _hasCachedPointerResolveTarget = false;
         _cachedPointerResolveTarget = null;
 
@@ -1450,12 +1623,14 @@ public sealed partial class UiRoot
         if (_cachedWheelTextInputTarget != null &&
             !PointerLikelyInsideElement(_cachedWheelTextInputTarget, pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] EnsureCachedWheelTargetsAreCurrent clearing text input target");
             _cachedWheelTextInputTarget = null;
         }
 
         if (_cachedWheelScrollViewerTarget != null &&
             !PointerLikelyInsideElement(_cachedWheelScrollViewerTarget, pointerPosition))
         {
+            Log.Debug("[UiRootInputPipeline] EnsureCachedWheelTargetsAreCurrent clearing scroll viewer target");
             _cachedWheelScrollViewerTarget = null;
         }
     }
@@ -2689,8 +2864,10 @@ public sealed partial class UiRoot
 
     private void SetFocus(UIElement? element)
     {
+        Log.Debug("[UiRootInputPipeline] SetFocus element={ElementType}", element?.GetType().Name ?? "null");
         if (ReferenceEquals(_inputState.FocusedElement, element))
         {
+            Log.Debug("[UiRootInputPipeline] SetFocus same element, no change");
             return;
         }
 
@@ -2700,7 +2877,7 @@ public sealed partial class UiRoot
         InvalidateActiveUpdateParticipants();
         FocusManager.SetFocus(element);
         Automation.NotifyFocusChanged(old, element);
-        
+
         if (old is DataGrid oldDataGrid)
         {
             oldDataGrid.SetFocusedFromInput(false);
@@ -2730,14 +2907,17 @@ public sealed partial class UiRoot
 
     private void CapturePointer(UIElement? element)
     {
+        Log.Debug("[UiRootInputPipeline] CapturePointer element={ElementType}", element?.GetType().Name ?? "null");
         _inputState.CapturedPointerElement = element;
         FocusManager.CapturePointer(element);
     }
 
     private void ReleasePointer(UIElement? element)
     {
+        Log.Debug("[UiRootInputPipeline] ReleasePointer element={ElementType}", element?.GetType().Name ?? "null");
         if (!ReferenceEquals(_inputState.CapturedPointerElement, element))
         {
+            Log.Debug("[UiRootInputPipeline] ReleasePointer not captured element, early exit");
             return;
         }
 

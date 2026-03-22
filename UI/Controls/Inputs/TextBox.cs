@@ -5,12 +5,14 @@ using System.Text;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
 public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputControl, IUiRootUpdateParticipant
 {
     private static readonly Lazy<Style> DefaultTextBoxStyle = new(BuildDefaultTextBoxStyle);
+    private static readonly Serilog.ILogger Log = Logger.GetFor<TextBox>();
 
     public static readonly RoutedEvent TextChangedEvent =
         new(nameof(TextChanged), RoutingStrategy.Bubble);
@@ -280,6 +282,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     public TextBox()
     {
+        Log.Debug("[TextBox] TextBox constructed");
         _editor.SetText(Text, preserveCaret: false);
     }
 
@@ -297,6 +300,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             {
                 if (_pendingTextSnapshot == null)
                 {
+                    Log.Debug("[TextBox] Text getter returning pending snapshot from editor, editorLength={EditorLength}", _editor.Length);
                     _pendingTextSnapshot = _editor.Text;
                 }
 
@@ -306,7 +310,11 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             return GetValue<string>(TextProperty) ?? string.Empty;
         }
 
-        set => SetValue(TextProperty, value);
+        set
+        {
+            Log.Debug("[TextBox] Text setter called with value length={ValueLength}", value?.Length ?? 0);
+            SetValue(TextProperty, value);
+        }
     }
 
     public new Color Foreground
@@ -401,6 +409,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     public TextBoxPerformanceSnapshot GetPerformanceSnapshot()
     {
+        Log.Debug("[TextBox] GetPerformanceSnapshot called");
         var syncMilliseconds = TicksToMilliseconds(_perfTextSyncTicks);
         return new TextBoxPerformanceSnapshot(
             _perfCommitCount,
@@ -454,6 +463,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     public void ResetPerformanceSnapshot()
     {
+        Log.Debug("[TextBox] ResetPerformanceSnapshot called");
         _perfCommitCount = 0;
         _perfDeferredSyncScheduledCount = 0;
         _perfDeferredSyncFlushCount = 0;
@@ -525,6 +535,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             return;
         }
 
+        Log.Debug("[TextBox] RecordInputMutationTiming totalTicks={TotalTicks} editTicks={EditTicks} commitTicks={CommitTicks} ensureCaretTicks={EnsureCaretTicks}", totalTicks, editTicks, commitTicks, ensureCaretTicks);
         _perfInputMutationSampleCount++;
         _perfInputMutationTotalTicks += totalTicks;
         _perfInputMutationMaxTicks = Math.Max(_perfInputMutationMaxTicks, totalTicks);
@@ -541,6 +552,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             return;
         }
 
+        Log.Debug("[TextBox] RecordRenderTiming totalTicks={TotalTicks} viewportTicks={ViewportTicks} selectionTicks={SelectionTicks} textTicks={TextTicks} caretTicks={CaretTicks}", totalTicks, viewportTicks, selectionTicks, textTicks, caretTicks);
         _perfRenderSampleCount++;
         _perfRenderTotalTicks += totalTicks;
         _perfRenderMaxTicks = Math.Max(_perfRenderMaxTicks, totalTicks);
@@ -558,6 +570,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             return;
         }
 
+        Log.Debug("[TextBox] RecordViewportStateTiming ticks={Ticks} cacheHit={CacheHit}", ticks, cacheHit);
         _perfViewportStateSampleCount++;
         if (cacheHit)
         {
@@ -586,6 +599,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             return;
         }
 
+        Log.Debug("[TextBox] RecordEnsureCaretTiming totalTicks={TotalTicks} viewportTicks={ViewportTicks} lineLookupTicks={LineLookupTicks} widthTicks={WidthTicks} offsetAdjustTicks={OffsetAdjustTicks} usedFastPath={UsedFastPath}", totalTicks, viewportTicks, lineLookupTicks, widthTicks, offsetAdjustTicks, usedFastPath);
         _perfEnsureCaretSampleCount++;
         if (usedFastPath)
         {
@@ -627,11 +641,13 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     internal void PrimeLayoutCacheForTests(float contentWidth)
     {
+        Log.Debug("[TextBox] PrimeLayoutCacheForTests contentWidth={ContentWidth}", contentWidth);
         _ = BuildLayoutLines(contentWidth);
     }
 
     public override void Update(GameTime gameTime)
     {
+        Log.Debug("[TextBox] Update called with gameTime={GameTime}", gameTime.TotalGameTime);
         base.Update(gameTime);
         UpdateTextBoxState(gameTime);
     }
@@ -640,16 +656,19 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     void IUiRootUpdateParticipant.UpdateFromUiRoot(GameTime gameTime)
     {
+        Log.Debug("[TextBox] UpdateFromUiRoot called with gameTime={GameTime}", gameTime.TotalGameTime);
         RecordUpdateCallFromUiRoot();
         UpdateTextBoxState(gameTime);
     }
 
     private void UpdateTextBoxState(GameTime gameTime)
     {
+        Log.Debug("[TextBox] UpdateTextBoxState IsEnabled={IsEnabled} IsFocused={IsFocused} hasPendingEnsureCaretVisible={HasPendingEnsureCaretVisible} hasPendingTextSync={HasPendingTextSync}", IsEnabled, IsFocused, _hasPendingEnsureCaretVisible, _hasPendingTextSync);
         _secondsSinceLastTextMutation += (float)gameTime.ElapsedGameTime.TotalSeconds;
 
         if (_hasPendingEnsureCaretVisible)
         {
+            Log.Debug("[TextBox] UpdateTextBoxState flushing pending EnsureCaretVisible");
             EnsureCaretVisible();
             _hasPendingEnsureCaretVisible = false;
         }
@@ -659,18 +678,21 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             _pendingTextSyncSeconds += (float)gameTime.ElapsedGameTime.TotalSeconds;
             if (ShouldFlushPendingTextSyncInUpdate())
             {
+                Log.Debug("[TextBox] UpdateTextBoxState flushing pending text sync after {Seconds}s", _pendingTextSyncSeconds);
                 CommitPendingTextSync();
             }
         }
 
         if (!IsEnabled || !IsFocused)
         {
+            Log.Debug("[TextBox] UpdateTextBoxState early exit - not enabled or not focused");
             return;
         }
 
         _caretBlinkSeconds += (float)gameTime.ElapsedGameTime.TotalSeconds;
         if (_caretBlinkSeconds >= 0.53f)
         {
+            Log.Debug("[TextBox] UpdateTextBoxState caret blink toggle");
             _caretBlinkSeconds = 0f;
             _isCaretVisible = !_isCaretVisible;
             InvalidateCaretVisualRegion();
@@ -875,6 +897,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     protected override void OnDependencyPropertyChanged(DependencyPropertyChangedEventArgs args)
     {
+        Log.Debug("[TextBox] OnDependencyPropertyChanged property={Property}", args.Property.Name);
         base.OnDependencyPropertyChanged(args);
 
         if (ReferenceEquals(args.Property, FontSizeProperty) ||
@@ -890,9 +913,11 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                 ReferenceEquals(args.Property, FontWeightProperty) ||
                 ReferenceEquals(args.Property, FontStyleProperty))
             {
+                Log.Debug("[TextBox] OnDependencyPropertyChanged clearing glyph width cache due to font change");
                 _glyphWidthCache.Clear();
             }
 
+            Log.Debug("[TextBox] OnDependencyPropertyChanged invalidating layout cache");
             InvalidateLayoutCache();
         }
     }
@@ -903,15 +928,18 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         if (character == '\r' || character == '\n' || character == '\t')
         {
+            Log.Debug("[TextBox] TryMapTextInput rejected control character={Character}", (int)character);
             return false;
         }
 
         if (char.IsControl(character))
         {
+            Log.Debug("[TextBox] TryMapTextInput rejected control character={Character}", (int)character);
             return false;
         }
 
         text = character.ToString();
+        Log.Debug("[TextBox] TryMapTextInput mapped character={Character} to text={Text}", (int)character, text);
         return true;
     }
 
@@ -919,9 +947,11 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
     {
         if (_isUpdatingTextFromEditor)
         {
+            Log.Debug("[TextBox] OnTextPropertyChanged early exit - updating from editor");
             return;
         }
 
+        Log.Debug("[TextBox] OnTextPropertyChanged text length={TextLength}", text?.Length ?? 0);
         ClearPendingTextSync();
         _editor.SetText(NormalizeLineEndings(text), preserveCaret: true);
         _textVersion++;
@@ -933,6 +963,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private void CommitEditorText(TextEditDelta editDelta)
     {
+        Log.Debug("[TextBox] CommitEditorText editDelta start={Start} oldLength={OldLength} newLength={NewLength} deltaLength={DeltaLength}", editDelta.Start, editDelta.OldLength, editDelta.NewLength, editDelta.DeltaLength);
         var previousLayout = _layoutCache;
         var previousLayoutWidth = _layoutCacheWidth;
         var previousLayoutWrapping = _layoutCacheWrapping;
@@ -952,26 +983,31 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             appliedNoWrapEdit = TryApplyIncrementalNoWrapLayoutEdit(editDelta, previousLayout, previousLayoutWidth);
             if (appliedNoWrapEdit)
             {
+                Log.Debug("[TextBox] CommitEditorText applied incremental no-wrap edit");
                 _perfIncrementalNoWrapEditSuccessCount++;
             }
         }
 
         if (appliedNoWrapEdit)
         {
+            Log.Debug("[TextBox] CommitEditorText using no-wrap edit path");
             InvalidateViewportLayoutCache();
             InvalidateVisibleTextBatchCache();
         }
         else
         {
+            Log.Debug("[TextBox] CommitEditorText using virtual wrap or full rebuild path");
             InvalidateNonVirtualLayoutCache();
             if (!TryApplyIncrementalVirtualWrapEdit(editDelta, out var firstInvalidLine))
             {
+                Log.Debug("[TextBox] CommitEditorText virtual wrap edit fallback, firstInvalidLine={FirstInvalidLine}", firstInvalidLine);
                 _perfIncrementalVirtualEditFallbackCount++;
                 InvalidateLayoutCachesAfterInternalEdit();
                 InvalidateVirtualWrapCache();
             }
             else
             {
+                Log.Debug("[TextBox] CommitEditorText virtual wrap edit success, firstInvalidLine={FirstInvalidLine}", firstInvalidLine);
                 _perfIncrementalVirtualEditSuccessCount++;
                 ResetCaretLineHint();
                 InvalidateViewportLayoutCache();
@@ -982,10 +1018,12 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var deferredSync = ShouldDeferTextSync(editDelta);
         if (deferredSync)
         {
+            Log.Debug("[TextBox] CommitEditorText scheduling deferred text sync");
             SchedulePendingTextSync();
         }
         else
         {
+            Log.Debug("[TextBox] CommitEditorText committing text sync immediately");
             CommitTextSyncNow();
             ClearPendingTextSync();
         }
@@ -1004,6 +1042,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
     {
         if (string.IsNullOrEmpty(text))
         {
+            Log.Debug("[TextBox] InsertTextIntoEditor early exit - text is null or empty");
             return false;
         }
 
@@ -1011,6 +1050,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         if (MaxLength <= 0)
         {
+            Log.Debug("[TextBox] InsertTextIntoEditor no max length, inserting text length={TextLength}", text.Length);
             return _editor.InsertText(text);
         }
 
@@ -1018,19 +1058,24 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var remaining = MaxLength - (_editor.Length - selection.Length);
         if (remaining <= 0)
         {
+            Log.Debug("[TextBox] InsertTextIntoEditor early exit - at max length, remaining={Remaining}", remaining);
             return false;
         }
 
         if (text.Length > remaining)
         {
+            Log.Debug("[TextBox] InsertTextIntoEditor truncating text from {OriginalLength} to {Remaining}", text.Length, remaining);
             text = text[..remaining];
         }
 
-        return _editor.InsertText(text);
+        var result = _editor.InsertText(text);
+        Log.Debug("[TextBox] InsertTextIntoEditor result={Result}", result);
+        return result;
     }
 
     private LayoutRect GetInnerContentRect()
     {
+        Log.Debug("[TextBox] GetInnerContentRect called");
         var slot = LayoutSlot;
         var horizontalInset = Padding.Horizontal + (BorderThickness * 2f);
         var verticalInset = Padding.Vertical + (BorderThickness * 2f);
@@ -1044,26 +1089,31 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private LayoutResult BuildViewportLayout(float contentWidth, float viewportHeight)
     {
+        Log.Debug("[TextBox] BuildViewportLayout contentWidth={ContentWidth} viewportHeight={ViewportHeight}", contentWidth, viewportHeight);
         _perfViewportLayoutBuildCount++;
         if (CanUseVirtualWrappedLayout(contentWidth))
         {
+            Log.Debug("[TextBox] BuildViewportLayout using virtual wrapped layout");
             return BuildVirtualWrappedLayout(contentWidth, viewportHeight);
         }
 
+        Log.Debug("[TextBox] BuildViewportLayout using standard layout lines");
         return BuildLayoutLines(contentWidth);
     }
 
     private bool CanUseVirtualWrappedLayout(float contentWidth)
     {
-        // Virtual wrap is only valid for wrapped layouts with a finite, positive width.
-        return TextWrapping != TextWrapping.NoWrap &&
+        var result = TextWrapping != TextWrapping.NoWrap &&
                contentWidth > 1f &&
                !float.IsNaN(contentWidth) &&
                !float.IsInfinity(contentWidth);
+        Log.Debug("[TextBox] CanUseVirtualWrappedLayout contentWidth={ContentWidth} textWrapping={TextWrapping} result={Result}", contentWidth, TextWrapping, result);
+        return result;
     }
 
     private TextViewportState BuildTextViewportState()
     {
+        Log.Debug("[TextBox] BuildTextViewportState textVersion={TextVersion} hasViewportLayoutCache={HasViewportLayoutCache}", _textVersion, _hasViewportLayoutCache);
         var timingStartTicks = Stopwatch.GetTimestamp();
         var innerRect = GetInnerContentRect();
         if (_hasViewportLayoutCache &&
@@ -1072,11 +1122,13 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             _viewportLayoutCacheVerticalVisibility == VerticalScrollBarVisibility &&
             AreRectsClose(_viewportLayoutCacheInnerRect, innerRect))
         {
+            Log.Debug("[TextBox] BuildTextViewportState cache hit");
             var cachedState = ComposeViewportState(_viewportLayoutCache);
             RecordViewportStateTiming(Stopwatch.GetTimestamp() - timingStartTicks, cacheHit: true);
             return cachedState;
         }
 
+        Log.Debug("[TextBox] BuildTextViewportState cache miss, building viewport");
         var showHorizontal = ResolveInitialHorizontalScrollBarVisibility();
         var showVertical = ResolveInitialVerticalScrollBarVisibility();
 
@@ -1091,6 +1143,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             var needVertical = ShouldShowVerticalBar(layout, viewportRect);
             if (needHorizontal == showHorizontal && needVertical == showVertical)
             {
+                Log.Debug("[TextBox] BuildTextViewportState iteration {Iteration} converged", i);
                 var finalized = BuildTextViewportLayoutState(innerRect, needHorizontal, needVertical, layout);
                 CacheViewportLayoutState(finalized, innerRect);
                 var resolved = ComposeViewportState(finalized);
@@ -1102,6 +1155,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             showVertical = needVertical;
         }
 
+        Log.Debug("[TextBox] BuildTextViewportState using fallback after 3 iterations");
         var fallbackViewport = new LayoutRect(
             innerRect.X,
             innerRect.Y,
@@ -1173,46 +1227,60 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
     {
         if (HorizontalScrollBarVisibility == ScrollBarVisibility.Disabled)
         {
+            Log.Debug("[TextBox] ShouldShowHorizontalBar returning false - visibility=Disabled");
             return false;
         }
 
         if (HorizontalScrollBarVisibility == ScrollBarVisibility.Visible)
         {
+            Log.Debug("[TextBox] ShouldShowHorizontalBar returning true - visibility=Visible");
             return true;
         }
 
         if (HorizontalScrollBarVisibility == ScrollBarVisibility.Hidden)
         {
+            Log.Debug("[TextBox] ShouldShowHorizontalBar returning false - visibility=Hidden");
             return false;
         }
 
-        return GetMaxHorizontalOffset(layout, viewportRect) > 0f;
+        var maxOffset = GetMaxHorizontalOffset(layout, viewportRect);
+        var result = maxOffset > 0f;
+        Log.Debug("[TextBox] ShouldShowHorizontalBar visibility=Auto maxOffset={MaxOffset} returning {Result}", maxOffset, result);
+        return result;
     }
 
     private bool ShouldShowVerticalBar(LayoutResult layout, LayoutRect viewportRect)
     {
         if (VerticalScrollBarVisibility == ScrollBarVisibility.Disabled)
         {
+            Log.Debug("[TextBox] ShouldShowVerticalBar returning false - visibility=Disabled");
             return false;
         }
 
         if (VerticalScrollBarVisibility == ScrollBarVisibility.Visible)
         {
+            Log.Debug("[TextBox] ShouldShowVerticalBar returning true - visibility=Visible");
             return true;
         }
 
         if (VerticalScrollBarVisibility == ScrollBarVisibility.Hidden)
         {
+            Log.Debug("[TextBox] ShouldShowVerticalBar returning false - visibility=Hidden");
             return false;
         }
 
-        return GetMaxVerticalOffset(layout, viewportRect) > 0f;
+        var maxOffset = GetMaxVerticalOffset(layout, viewportRect);
+        var result = maxOffset > 0f;
+        Log.Debug("[TextBox] ShouldShowVerticalBar visibility=Auto maxOffset={MaxOffset} returning {Result}", maxOffset, result);
+        return result;
     }
 
     private int GetTextIndexFromPoint(Vector2 point)
     {
+        Log.Debug("[TextBox] GetTextIndexFromPoint point={Point}", point);
         if (_editor.Length == 0)
         {
+            Log.Debug("[TextBox] GetTextIndexFromPoint early exit - editor is empty");
             return 0;
         }
 
@@ -1220,6 +1288,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var lineCount = GetLineCount(view.Layout);
         if (lineCount == 0)
         {
+            Log.Debug("[TextBox] GetTextIndexFromPoint early exit - no lines");
             return 0;
         }
 
@@ -1230,17 +1299,21 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var line = GetLine(view.Layout, lineIndex);
         var localX = MathF.Max(0f, point.X - view.ViewportRect.X + _horizontalOffset);
         var column = FindColumnFromX(view.Layout, lineIndex, localX);
-        return line.StartIndex + column;
+        var result = line.StartIndex + column;
+        Log.Debug("[TextBox] GetTextIndexFromPoint result={Result} lineIndex={LineIndex} column={Column}", result, lineIndex, column);
+        return result;
     }
 
     private float MeasureCharacterWidth(char ch)
     {
         if (_glyphWidthCache.TryGetValue(ch, out var width))
         {
+            Log.Debug("[TextBox] MeasureCharacterWidth ch={Ch} cached={Width}", (int)ch, width);
             return width;
         }
 
         width = UiTextRenderer.MeasureWidth(this, ch.ToString(), FontSize);
+        Log.Debug("[TextBox] MeasureCharacterWidth ch={Ch} measured={Width} cacheSize={CacheSize}", (int)ch, width, _glyphWidthCache.Count);
         _glyphWidthCache[ch] = width;
         return width;
     }
@@ -1249,9 +1322,11 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
     {
         if (string.IsNullOrEmpty(text))
         {
+            Log.Debug("[TextBox] DrawTextLine early exit - text is empty");
             return;
         }
 
+        Log.Debug("[TextBox] DrawTextLine text length={TextLength} position={Position}", text.Length, position);
         UiTextRenderer.DrawString(spriteBatch, this, text, position, color, FontSize);
     }
 
@@ -1259,15 +1334,19 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
     {
         if (firstVisibleLine < 0 || lastVisibleLine < firstVisibleLine)
         {
+            Log.Debug("[TextBox] CanUseVisibleTextBatchPath returning false - invalid line indices first={FirstVisibleLine} last={LastVisibleLine}", firstVisibleLine, lastVisibleLine);
             return false;
         }
 
         var visibleLineCount = (lastVisibleLine - firstVisibleLine) + 1;
-        return visibleLineCount > 1;
+        var result = visibleLineCount > 1;
+        Log.Debug("[TextBox] CanUseVisibleTextBatchPath firstVisibleLine={FirstVisibleLine} lastVisibleLine={LastVisibleLine} visibleLineCount={VisibleLineCount} result={Result}", firstVisibleLine, lastVisibleLine, visibleLineCount, result);
+        return result;
     }
 
     private string GetVisibleTextBatch(LayoutResult layout, int firstVisibleLine, int lastVisibleLine)
     {
+        Log.Debug("[TextBox] GetVisibleTextBatch firstVisibleLine={FirstVisibleLine} lastVisibleLine={LastVisibleLine}", firstVisibleLine, lastVisibleLine);
         var totalLineCount = GetLineCount(layout);
         var hasVisibleLines = firstVisibleLine >= 0 &&
                               lastVisibleLine >= firstVisibleLine &&
@@ -1288,12 +1367,14 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             _visibleTextBatchCacheFirstLineStartIndex == firstStartIndex &&
             _visibleTextBatchCacheLastLineStartIndex == lastStartIndex)
         {
+            Log.Debug("[TextBox] GetVisibleTextBatch cache hit");
             return _visibleTextBatchCache;
         }
 
         var visibleLineCount = Math.Max(0, (lastVisibleLine - firstVisibleLine) + 1);
         if (visibleLineCount == 0)
         {
+            Log.Debug("[TextBox] GetVisibleTextBatch building empty batch");
             _visibleTextBatchCache = string.Empty;
             _visibleTextBatchCacheTextVersion = _textVersion;
             _visibleTextBatchCacheFirstLine = firstVisibleLine;
@@ -1305,6 +1386,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             return _visibleTextBatchCache;
         }
 
+        Log.Debug("[TextBox] GetVisibleTextBatch building batch for {VisibleLineCount} lines", visibleLineCount);
         var builder = new StringBuilder(visibleLineCount * 48);
         for (var lineIndex = firstVisibleLine; lineIndex <= lastVisibleLine; lineIndex++)
         {
@@ -1328,12 +1410,15 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         _visibleTextBatchCacheFirstLineStartIndex = firstStartIndex;
         _visibleTextBatchCacheLastLineStartIndex = lastStartIndex;
         _hasVisibleTextBatchCache = true;
+        Log.Debug("[TextBox] GetVisibleTextBatch built batch length={BatchLength}", _visibleTextBatchCache.Length);
         return _visibleTextBatchCache;
     }
 
     private bool ShouldDrawCaret()
     {
-        return IsEnabled && IsFocused && _isCaretVisible;
+        var result = IsEnabled && IsFocused && _isCaretVisible;
+        Log.Debug("[TextBox] ShouldDrawCaret IsEnabled={IsEnabled} IsFocused={IsFocused} isCaretVisible={IsCaretVisible} result={Result}", IsEnabled, IsFocused, _isCaretVisible, result);
+        return result;
     }
 
     private void DrawNativeScrollBars(SpriteBatch spriteBatch, TextViewportState view)
@@ -1364,6 +1449,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private void HandleScrollBarDrag(Vector2 pointer, TextViewportState view)
     {
+        Log.Debug("[TextBox] HandleScrollBarDrag pointer={Pointer} isDraggingVertical={IsDraggingVertical} isDraggingHorizontal={IsDraggingHorizontal}", pointer, _isDraggingVerticalThumb, _isDraggingHorizontalThumb);
         if (_isDraggingVerticalThumb)
         {
             var updated = DragScrollOffset(
@@ -1373,6 +1459,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                 view.VerticalThumbRect,
                 view.MaxVerticalOffset,
                 isVertical: true);
+            Log.Debug("[TextBox] HandleScrollBarDrag vertical drag updated offset={Offset}", updated);
             _verticalOffset = updated;
             InvalidateVisual();
             return;
@@ -1387,6 +1474,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                 view.HorizontalThumbRect,
                 view.MaxHorizontalOffset,
                 isVertical: false);
+            Log.Debug("[TextBox] HandleScrollBarDrag horizontal drag updated offset={Offset}", updated);
             _horizontalOffset = updated;
             InvalidateVisual();
         }
@@ -1400,8 +1488,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         float maxOffset,
         bool isVertical)
     {
+        Log.Debug("[TextBox] DragScrollOffset pointerAxis={PointerAxis} dragOffset={DragOffset} maxOffset={MaxOffset} isVertical={IsVertical}", pointerAxis, dragOffset, maxOffset, isVertical);
         if (maxOffset <= 0f)
         {
+            Log.Debug("[TextBox] DragScrollOffset early exit - maxOffset <= 0");
             return 0f;
         }
 
@@ -1411,11 +1501,14 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var travel = MathF.Max(1f, trackLength - thumbLength);
         var thumbStart = Math.Clamp(pointerAxis - trackStart - dragOffset, 0f, travel);
         var normalized = thumbStart / travel;
-        return normalized * maxOffset;
+        var result = normalized * maxOffset;
+        Log.Debug("[TextBox] DragScrollOffset result={Result} travel={Travel} normalized={Normalized}", result, travel, normalized);
+        return result;
     }
 
     private void EndScrollBarDrag()
     {
+        Log.Debug("[TextBox] EndScrollBarDrag");
         _isDraggingVerticalThumb = false;
         _isDraggingHorizontalThumb = false;
         _verticalThumbDragOffset = 0f;
@@ -1516,6 +1609,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private void InvalidateLayoutCache()
     {
+        Log.Debug("[TextBox] InvalidateLayoutCache called");
         ResetCaretLineHint();
         InvalidateVisibleTextBatchCache();
         InvalidateLayoutCachesAfterInternalEdit();
@@ -1609,8 +1703,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private void InvalidateCaretVisualRegion()
     {
+        Log.Debug("[TextBox] InvalidateCaretVisualRegion called");
         if (!TryGetCaretRenderRect(requireVisibleCaret: false, out var caretRect))
         {
+            Log.Debug("[TextBox] InvalidateCaretVisualRegion could not get caret rect, invalidating visual");
             InvalidateVisual();
             return;
         }
@@ -1618,6 +1714,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var expanded = ExpandRect(caretRect, 2f);
         if (expanded.Width <= 0f || expanded.Height <= 0f)
         {
+            Log.Debug("[TextBox] InvalidateCaretVisualRegion expanded rect too small, invalidating visual");
             InvalidateVisual();
             return;
         }
@@ -1627,6 +1724,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             expanded = rootSpaceBounds;
         }
 
+        Log.Debug("[TextBox] InvalidateCaretVisualRegion pending dirty bounds={Bounds}", expanded);
         _pendingRenderDirtyBoundsHint = NormalizeRect(expanded);
         _hasPendingRenderDirtyBoundsHint = true;
         _preserveRenderDirtyBoundsHint = true;
@@ -1642,8 +1740,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private bool TryGetCaretRenderRect(bool requireVisibleCaret, out LayoutRect caretRect)
     {
+        Log.Debug("[TextBox] TryGetCaretRenderRect requireVisibleCaret={RequireVisibleCaret}", requireVisibleCaret);
         if (!IsEnabled || !IsFocused || (requireVisibleCaret && !_isCaretVisible))
         {
+            Log.Debug("[TextBox] TryGetCaretRenderRect early exit - not enabled/focused or caret not visible");
             caretRect = default;
             return false;
         }
@@ -1651,7 +1751,9 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var view = BuildTextViewportState();
         ClampOffsets(view.Layout, view.ViewportRect);
         var lineHeight = GetLineHeight();
-        return TryGetCaretRenderRect(view, lineHeight, view.ViewportRect.Y + GetTextRenderTopInset(), requireVisibleCaret, out caretRect);
+        var result = TryGetCaretRenderRect(view, lineHeight, view.ViewportRect.Y + GetTextRenderTopInset(), requireVisibleCaret, out caretRect);
+        Log.Debug("[TextBox] TryGetCaretRenderRect result={Result}", result);
+        return result;
     }
 
     private bool TryGetCaretRenderRect(
@@ -1764,24 +1866,29 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
     {
         if (!editDelta.IsValid)
         {
+            Log.Debug("[TextBox] ShouldDeferTextSync returning false - editDelta not valid");
             return false;
         }
 
         if (_editor.Length < DeferredTextSyncLengthThreshold)
         {
+            Log.Debug("[TextBox] ShouldDeferTextSync returning false - editor length {Length} below threshold {Threshold}", _editor.Length, DeferredTextSyncLengthThreshold);
             return false;
         }
 
         if (Math.Abs(editDelta.DeltaLength) > 8)
         {
+            Log.Debug("[TextBox] ShouldDeferTextSync returning false - deltaLength {DeltaLength} too large", editDelta.DeltaLength);
             return false;
         }
 
+        Log.Debug("[TextBox] ShouldDeferTextSync returning true");
         return true;
     }
 
     private void SchedulePendingTextSync()
     {
+        Log.Debug("[TextBox] SchedulePendingTextSync");
         _hasPendingTextSync = true;
         _pendingTextSyncSeconds = 0f;
         _pendingTextSnapshot = null;
@@ -1790,6 +1897,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private void ClearPendingTextSync()
     {
+        Log.Debug("[TextBox] ClearPendingTextSync");
         _hasPendingTextSync = false;
         _pendingTextSyncSeconds = 0f;
         _pendingTextSnapshot = null;
@@ -1799,9 +1907,11 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
     {
         if (!_hasPendingTextSync)
         {
+            Log.Debug("[TextBox] CommitPendingTextSync early exit - no pending sync");
             return;
         }
 
+        Log.Debug("[TextBox] CommitPendingTextSync flushing");
         _perfDeferredSyncFlushCount++;
         CommitTextSyncNow(wasDeferredFlush: true);
         ClearPendingTextSync();
@@ -1809,6 +1919,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private void CommitTextSyncNow(bool wasDeferredFlush = false)
     {
+        Log.Debug("[TextBox] CommitTextSyncNow wasDeferredFlush={WasDeferredFlush}", wasDeferredFlush);
         var start = Stopwatch.GetTimestamp();
         var text = _pendingTextSnapshot ?? _editor.Text;
         _isUpdatingTextFromEditor = true;
@@ -1816,10 +1927,12 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         {
             try
             {
+                Log.Debug("[TextBox] CommitTextSyncNow setting text property, length={Length}", text?.Length ?? 0);
                 SetValue(TextProperty, text);
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
+                Log.Warning("[TextBox] CommitTextSyncNow InvalidOperationException: {Message}", ex.Message);
                 throw;
             }
         }
@@ -1842,16 +1955,19 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
     {
         if (!_hasPendingTextSync)
         {
+            Log.Debug("[TextBox] ShouldFlushPendingTextSyncInUpdate returning false - no pending sync");
             return false;
         }
 
         if (_pendingTextSyncSeconds < DeferredTextSyncDelaySeconds)
         {
+            Log.Debug("[TextBox] ShouldFlushPendingTextSyncInUpdate returning false - pending seconds {Seconds} below delay {Delay}", _pendingTextSyncSeconds, DeferredTextSyncDelaySeconds);
             return false;
         }
 
         if (_secondsSinceLastTextMutation < DeferredTextSyncIdleSeconds)
         {
+            Log.Debug("[TextBox] ShouldFlushPendingTextSyncInUpdate returning false - idle seconds {Seconds} below threshold {Threshold}", _secondsSinceLastTextMutation, DeferredTextSyncIdleSeconds);
             return false;
         }
 
@@ -1859,9 +1975,11 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         if (_editor.Length >= DeferredTextSyncLengthThreshold &&
             IsFocused)
         {
+            Log.Debug("[TextBox] ShouldFlushPendingTextSyncInUpdate returning false - large doc {Length} and focused", _editor.Length);
             return false;
         }
 
+        Log.Debug("[TextBox] ShouldFlushPendingTextSyncInUpdate returning true");
         return true;
     }
 
@@ -1869,9 +1987,11 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
     {
         if (MaxLength <= 0 || Text.Length <= MaxLength)
         {
+            Log.Debug("[TextBox] CoerceTextToMaxLength early exit - maxLength={MaxLength} textLength={TextLength}", MaxLength, Text.Length);
             return;
         }
 
+        Log.Warning("[TextBox] CoerceTextToMaxLength truncating text from {TextLength} to {MaxLength}", Text.Length, MaxLength);
         Text = Text[..MaxLength];
     }
 
@@ -1902,8 +2022,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private bool MoveCaretVertical(int deltaLines, bool extendSelection)
     {
+        Log.Debug("[TextBox] MoveCaretVertical deltaLines={DeltaLines} extendSelection={ExtendSelection}", deltaLines, extendSelection);
         if (deltaLines == 0)
         {
+            Log.Debug("[TextBox] MoveCaretVertical early exit - deltaLines is 0");
             return false;
         }
 
@@ -1911,6 +2033,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var totalLineCount = GetLineCount(view.Layout);
         if (totalLineCount == 0)
         {
+            Log.Debug("[TextBox] MoveCaretVertical early exit - no lines");
             return false;
         }
 
@@ -1922,6 +2045,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var targetLineIndex = Math.Clamp(currentLineIndex + deltaLines, 0, totalLineCount - 1);
         if (targetLineIndex == currentLineIndex)
         {
+            Log.Debug("[TextBox] MoveCaretVertical early exit - already at target line");
             return false;
         }
 
@@ -1934,13 +2058,14 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         }
 
         var targetColumn = FindColumnFromX(view.Layout, targetLineIndex, _preferredCaretX);
-
+        Log.Debug("[TextBox] MoveCaretVertical moving from line {CurrentLine} to {TargetLine} column={Column}", currentLineIndex, targetLineIndex, targetColumn);
         _editor.SetCaret(targetLine.StartIndex + targetColumn, extendSelection);
         return true;
     }
 
     private void EnsureCaretVisible()
     {
+        Log.Debug("[TextBox] EnsureCaretVisible caretIndex={CaretIndex}", _editor.CaretIndex);
         _hasPendingEnsureCaretVisible = false;
         var ensureCaretStartTicks = Stopwatch.GetTimestamp();
         long viewportTicks = 0L;
@@ -1954,6 +2079,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         viewportTicks = Stopwatch.GetTimestamp() - viewportStartTicks;
         if (GetLineCount(view.Layout) == 0)
         {
+            Log.Debug("[TextBox] EnsureCaretVisible early exit - no lines, resetting offsets to 0");
             _horizontalOffset = 0f;
             _verticalOffset = 0f;
             var totalTicksEarly = Stopwatch.GetTimestamp() - ensureCaretStartTicks;
@@ -1981,23 +2107,28 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         if (caretX < _horizontalOffset)
         {
+            Log.Debug("[TextBox] EnsureCaretVisible adjusting horizontal offset left, caretX={CaretX} currentOffset={CurrentOffset}", caretX, _horizontalOffset);
             _horizontalOffset = caretX;
         }
         else if (caretX > _horizontalOffset + MathF.Max(0f, view.ViewportRect.Width - 1f))
         {
+            Log.Debug("[TextBox] EnsureCaretVisible adjusting horizontal offset right, caretX={CaretX} currentOffset={CurrentOffset}", caretX, _horizontalOffset);
             _horizontalOffset = caretX - MathF.Max(0f, view.ViewportRect.Width - 1f);
         }
 
         if (maxVerticalOffset <= 0f)
         {
+            Log.Debug("[TextBox] EnsureCaretVisible no vertical scroll needed");
             _verticalOffset = 0f;
         }
         else if (caretY < _verticalOffset)
         {
+            Log.Debug("[TextBox] EnsureCaretVisible adjusting vertical offset up, caretY={CaretY} currentOffset={CurrentOffset}", caretY, _verticalOffset);
             _verticalOffset = caretY;
         }
         else if (caretY + lineHeight > _verticalOffset + view.ViewportRect.Height)
         {
+            Log.Debug("[TextBox] EnsureCaretVisible adjusting vertical offset down, caretY={CaretY} currentOffset={CurrentOffset}", caretY, _verticalOffset);
             _verticalOffset = (caretY + lineHeight) - view.ViewportRect.Height;
         }
 
@@ -2005,6 +2136,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         _verticalOffset = Math.Clamp(_verticalOffset, 0f, maxVerticalOffset);
         offsetAdjustTicks = Stopwatch.GetTimestamp() - adjustStartTicks;
 
+        Log.Debug("[TextBox] EnsureCaretVisible final horizontalOffset={HorizontalOffset} verticalOffset={VerticalOffset}", _horizontalOffset, _verticalOffset);
         var totalTicks = Stopwatch.GetTimestamp() - ensureCaretStartTicks;
         RecordEnsureCaretTiming(totalTicks, viewportTicks, lineLookupTicks, widthTicks, offsetAdjustTicks, usedFastPath);
     }
@@ -3324,6 +3456,8 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     private sealed class VirtualWrapTextSnapshot
     {
+        private static readonly Serilog.ILogger Log = Logger.GetFor(typeof(VirtualWrapTextSnapshot));
+
         private readonly List<Segment> _segments = [];
         private int _length;
         private int _cursorSegmentIndex;
@@ -3334,6 +3468,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         public void Clear()
         {
+            Log.Debug("[VirtualWrapTextSnapshot] Clear");
             _segments.Clear();
             _length = 0;
             _hasCursor = false;
@@ -3343,6 +3478,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         public void SetText(string text)
         {
+            Log.Debug("[VirtualWrapTextSnapshot] SetText textLength={TextLength}", text?.Length ?? 0);
             Clear();
             if (string.IsNullOrEmpty(text))
             {
@@ -3355,18 +3491,22 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         public bool TryApplyDelta(TextEditDelta editDelta)
         {
+            Log.Debug("[VirtualWrapTextSnapshot] TryApplyDelta start={Start} oldLength={OldLength} newLength={NewLength}", editDelta.Start, editDelta.OldLength, editDelta.NewLength);
             if (!editDelta.IsValid)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] TryApplyDelta returning false - editDelta not valid");
                 return false;
             }
 
             if (editDelta.Start < 0 || editDelta.Start > _length)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] TryApplyDelta returning false - invalid start {Start} length {Length}", editDelta.Start, _length);
                 return false;
             }
 
             if (editDelta.OldLength < 0 || editDelta.Start + editDelta.OldLength > _length)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] TryApplyDelta returning false - invalid oldLength {OldLength} start {Start} length {Length}", editDelta.OldLength, editDelta.Start, _length);
                 return false;
             }
 
@@ -3374,6 +3514,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             var removed = editDelta.RemovedText ?? string.Empty;
             if (insert.Length != editDelta.NewLength || removed.Length != editDelta.OldLength)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] TryApplyDelta returning false - length mismatch");
                 return false;
             }
 
@@ -3382,6 +3523,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                 var removedSnapshot = BuildRangeText(editDelta.Start, editDelta.OldLength);
                 if (!string.Equals(removedSnapshot, removed, StringComparison.Ordinal))
                 {
+                    Log.Debug("[VirtualWrapTextSnapshot] TryApplyDelta returning false - removed text mismatch");
                     return false;
                 }
             }
@@ -3404,14 +3546,17 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             CoalesceAround(Math.Max(0, removeStart - 1));
             _length = _length - editDelta.OldLength + editDelta.NewLength;
             SeedCursorNearIndex(editDelta.Start);
+            Log.Debug("[VirtualWrapTextSnapshot] TryApplyDelta succeeded, new length={Length}", _length);
             return true;
         }
 
         public bool TryGetCharAt(int index, out char ch)
         {
+            Log.Debug("[VirtualWrapTextSnapshot] TryGetCharAt index={Index} length={Length}", index, _length);
             ch = '\0';
             if (index < 0 || index >= _length || _segments.Count == 0)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] TryGetCharAt returning false - invalid index or empty segments");
                 return false;
             }
 
@@ -3484,8 +3629,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         public string BuildRangeText(int start, int length)
         {
+            Log.Debug("[VirtualWrapTextSnapshot] BuildRangeText start={Start} length={Length} totalLength={TotalLength}", start, length, _length);
             if (length <= 0 || _length == 0)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] BuildRangeText returning empty - invalid length or empty");
                 return string.Empty;
             }
 
@@ -3493,6 +3640,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             var end = Math.Clamp(start + length, 0, _length);
             if (end <= start)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] BuildRangeText returning empty - end <= start");
                 return string.Empty;
             }
 
@@ -3530,8 +3678,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         private void SplitAt(int index)
         {
+            Log.Debug("[VirtualWrapTextSnapshot] SplitAt index={Index} length={Length}", index, _length);
             if (index <= 0 || index >= _length)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] SplitAt early exit");
                 return;
             }
 
@@ -3542,11 +3692,13 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                 var segmentEnd = cumulative + segment.Length;
                 if (index == cumulative || index == segmentEnd)
                 {
+                    Log.Debug("[VirtualWrapTextSnapshot] SplitAt no split needed at boundary");
                     return;
                 }
 
                 if (index > cumulative && index < segmentEnd)
                 {
+                    Log.Debug("[VirtualWrapTextSnapshot] SplitAt splitting segment {Index}", i);
                     var leftLength = index - cumulative;
                     var rightLength = segment.Length - leftLength;
                     _segments[i] = new Segment(segment.Source, segment.Start, leftLength);
@@ -3560,13 +3712,16 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         private int GetBoundarySegmentIndex(int index)
         {
+            Log.Debug("[VirtualWrapTextSnapshot] GetBoundarySegmentIndex index={Index} length={Length} segmentCount={SegmentCount}", index, _length, _segments.Count);
             if (index <= 0)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] GetBoundarySegmentIndex returning 0");
                 return 0;
             }
 
             if (index >= _length)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] GetBoundarySegmentIndex returning segmentCount={SegmentCount}", _segments.Count);
                 return _segments.Count;
             }
 
@@ -3575,23 +3730,28 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             {
                 if (cumulative == index)
                 {
+                    Log.Debug("[VirtualWrapTextSnapshot] GetBoundarySegmentIndex returning {Index}", i);
                     return i;
                 }
 
                 cumulative += _segments[i].Length;
                 if (cumulative == index)
                 {
+                    Log.Debug("[VirtualWrapTextSnapshot] GetBoundarySegmentIndex returning {Index}", i + 1);
                     return i + 1;
                 }
             }
 
+            Log.Debug("[VirtualWrapTextSnapshot] GetBoundarySegmentIndex returning segmentCount={SegmentCount}", _segments.Count);
             return _segments.Count;
         }
 
         private void CoalesceAround(int index)
         {
+            Log.Debug("[VirtualWrapTextSnapshot] CoalesceAround index={Index} segmentCount={SegmentCount}", index, _segments.Count);
             if (_segments.Count < 2)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] CoalesceAround early exit - less than 2 segments");
                 return;
             }
 
@@ -3610,6 +3770,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                     continue;
                 }
 
+                Log.Debug("[VirtualWrapTextSnapshot] CoalesceAround merging segments {Index} and {NextIndex}", i, i + 1);
                 _segments[i] = new Segment(left.Source, left.Start, left.Length + right.Length);
                 _segments.RemoveAt(i + 1);
                 if (i > 0)
@@ -3621,6 +3782,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         private void ResetCursor()
         {
+            Log.Debug("[VirtualWrapTextSnapshot] ResetCursor");
             _hasCursor = false;
             _cursorSegmentIndex = 0;
             _cursorGlobalStart = 0;
@@ -3628,8 +3790,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
         private void SeedCursorNearIndex(int index)
         {
+            Log.Debug("[VirtualWrapTextSnapshot] SeedCursorNearIndex index={Index} length={Length} segmentCount={SegmentCount}", index, _length, _segments.Count);
             if (_segments.Count == 0 || _length == 0)
             {
+                Log.Debug("[VirtualWrapTextSnapshot] SeedCursorNearIndex resetting cursor");
                 ResetCursor();
                 return;
             }
@@ -3645,6 +3809,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                     _cursorSegmentIndex = i;
                     _cursorGlobalStart = running;
                     _hasCursor = true;
+                    Log.Debug("[VirtualWrapTextSnapshot] SeedCursorNearIndex seeded at segment {SegmentIndex} globalStart {GlobalStart}", i, running);
                     return;
                 }
 
@@ -3654,6 +3819,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             _cursorSegmentIndex = _segments.Count - 1;
             _cursorGlobalStart = Math.Max(0, _length - _segments[_cursorSegmentIndex].Length);
             _hasCursor = true;
+            Log.Debug("[VirtualWrapTextSnapshot] SeedCursorNearIndex seeded at last segment {SegmentIndex} globalStart {GlobalStart}", _cursorSegmentIndex, _cursorGlobalStart);
         }
 
         private readonly record struct Segment(string Source, int Start, int Length);
@@ -3661,6 +3827,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     public void SetMouseOverFromInput(bool isMouseOver)
     {
+        Log.Debug("[TextBox] SetMouseOverFromInput isMouseOver={IsMouseOver} current={Current}", isMouseOver, IsMouseOver);
         if (IsMouseOver == isMouseOver)
         {
             return;
@@ -3671,6 +3838,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     public void SetFocusedFromInput(bool isFocused)
     {
+        Log.Debug("[TextBox] SetFocusedFromInput isFocused={IsFocused} current={Current}", isFocused, IsFocused);
         if (IsFocused == isFocused)
         {
             return;
@@ -3682,6 +3850,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         _isSelectingWithPointer = false;
         if (!isFocused)
         {
+            Log.Debug("[TextBox] SetFocusedFromInput losing focus, committing pending sync and ending scroll drag");
             CommitPendingTextSync();
             EndScrollBarDrag();
         }
@@ -3691,13 +3860,16 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     public bool HandleTextInputFromInput(char character)
     {
+        Log.Debug("[TextBox] HandleTextInputFromInput character={Character} ({IntChar}) IsEnabled={IsEnabled} IsFocused={IsFocused} IsReadOnly={IsReadOnly}", character, (int)character, IsEnabled, IsFocused, IsReadOnly);
         if (!IsEnabled || !IsFocused || IsReadOnly)
         {
+            Log.Debug("[TextBox] HandleTextInputFromInput early exit - not enabled/focused or read-only");
             return false;
         }
 
         if (!TryMapTextInput(character, out var text))
         {
+            Log.Debug("[TextBox] HandleTextInputFromInput could not map text input");
             return false;
         }
 
@@ -3709,6 +3881,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         var editStart = Stopwatch.GetTimestamp();
         if (!InsertTextIntoEditor(text))
         {
+            Log.Debug("[TextBox] HandleTextInputFromInput insert failed");
             return false;
         }
         editTicks = Stopwatch.GetTimestamp() - editStart;
@@ -3728,13 +3901,16 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
             editTicks,
             commitTicks,
             ensureTicks);
+        Log.Information("[TextBox] HandleTextInputFromInput success");
         return true;
     }
 
     public bool HandleKeyDownFromInput(Keys key, ModifierKeys modifiers)
     {
+        Log.Debug("[TextBox] HandleKeyDownFromInput key={Key} modifiers={Modifiers} IsEnabled={IsEnabled} IsFocused={IsFocused}", key, modifiers, IsEnabled, IsFocused);
         if (!IsEnabled || !IsFocused)
         {
+            Log.Debug("[TextBox] HandleKeyDownFromInput early exit - not enabled or not focused");
             return false;
         }
 
@@ -3751,21 +3927,27 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         {
             case Keys.Left:
                 moved = _editor.MoveCaretLeft(extendSelection: shift, byWord: ctrl);
+                Log.Debug("[TextBox] HandleKeyDownFromInput Left moved={Moved}", moved);
                 break;
             case Keys.Right:
                 moved = _editor.MoveCaretRight(extendSelection: shift, byWord: ctrl);
+                Log.Debug("[TextBox] HandleKeyDownFromInput Right moved={Moved}", moved);
                 break;
             case Keys.Home:
                 moved = _editor.MoveCaretHome(extendSelection: shift);
+                Log.Debug("[TextBox] HandleKeyDownFromInput Home moved={Moved}", moved);
                 break;
             case Keys.End:
                 moved = _editor.MoveCaretEnd(extendSelection: shift);
+                Log.Debug("[TextBox] HandleKeyDownFromInput End moved={Moved}", moved);
                 break;
             case Keys.Up:
                 moved = MoveCaretVertical(-1, extendSelection: shift);
+                Log.Debug("[TextBox] HandleKeyDownFromInput Up moved={Moved}", moved);
                 break;
             case Keys.Down:
                 moved = MoveCaretVertical(1, extendSelection: shift);
+                Log.Debug("[TextBox] HandleKeyDownFromInput Down moved={Moved}", moved);
                 break;
             case Keys.A:
                 if (ctrl)
@@ -3774,6 +3956,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                     moved = true;
                 }
 
+                Log.Debug("[TextBox] HandleKeyDownFromInput A ctrl={Ctrl} moved={Moved}", ctrl, moved);
                 break;
             case Keys.Back:
                 if (!IsReadOnly)
@@ -3781,6 +3964,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                     var editStart = Stopwatch.GetTimestamp();
                     changed = _editor.Backspace(byWord: ctrl);
                     editTicks = Stopwatch.GetTimestamp() - editStart;
+                    Log.Debug("[TextBox] HandleKeyDownFromInput Backspace changed={Changed}", changed);
                 }
 
                 break;
@@ -3790,6 +3974,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                     var editStart = Stopwatch.GetTimestamp();
                     changed = _editor.Delete(byWord: ctrl);
                     editTicks = Stopwatch.GetTimestamp() - editStart;
+                    Log.Debug("[TextBox] HandleKeyDownFromInput Delete changed={Changed}", changed);
                 }
 
                 break;
@@ -3799,6 +3984,7 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                     var editStart = Stopwatch.GetTimestamp();
                     changed = InsertTextIntoEditor(Environment.NewLine);
                     editTicks = Stopwatch.GetTimestamp() - editStart;
+                    Log.Debug("[TextBox] HandleKeyDownFromInput Enter changed={Changed}", changed);
                 }
 
                 break;
@@ -3832,17 +4018,22 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
                 ensureTicks);
         }
 
-        return changed || moved;
+        var result = changed || moved;
+        Log.Debug("[TextBox] HandleKeyDownFromInput returning {Result}", result);
+        return result;
     }
 
     public bool HandlePointerDownFromInput(Vector2 pointerPosition, bool extendSelection)
     {
+        Log.Debug("[TextBox] HandlePointerDownFromInput pointerPosition={PointerPosition} extendSelection={ExtendSelection} IsEnabled={IsEnabled}", pointerPosition, extendSelection, IsEnabled);
         if (!IsEnabled)
         {
+            Log.Debug("[TextBox] HandlePointerDownFromInput early exit - not enabled");
             return false;
         }
 
         var index = GetTextIndexFromPoint(pointerPosition);
+        Log.Debug("[TextBox] HandlePointerDownFromInput index={Index}", index);
         _editor.SetCaret(index, extendSelection);
         _isSelectingWithPointer = true;
         _preferredCaretX = -1f;
@@ -3855,8 +4046,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     public bool HandlePointerMoveFromInput(Vector2 pointerPosition)
     {
+        Log.Debug("[TextBox] HandlePointerMoveFromInput pointerPosition={PointerPosition} IsEnabled={IsEnabled} IsFocused={IsFocused} isSelectingWithPointer={IsSelectingWithPointer}", pointerPosition, IsEnabled, IsFocused, _isSelectingWithPointer);
         if (!IsEnabled || !IsFocused || !_isSelectingWithPointer)
         {
+            Log.Debug("[TextBox] HandlePointerMoveFromInput early exit");
             return false;
         }
 
@@ -3872,8 +4065,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     public bool HandlePointerUpFromInput()
     {
+        Log.Debug("[TextBox] HandlePointerUpFromInput isSelectingWithPointer={IsSelectingWithPointer}", _isSelectingWithPointer);
         if (!_isSelectingWithPointer)
         {
+            Log.Debug("[TextBox] HandlePointerUpFromInput early exit");
             return false;
         }
 
@@ -3883,8 +4078,10 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
 
     public bool HandleMouseWheelFromInput(int delta)
     {
+        Log.Debug("[TextBox] HandleMouseWheelFromInput delta={Delta} IsEnabled={IsEnabled}", delta, IsEnabled);
         if (!IsEnabled || delta == 0)
         {
+            Log.Debug("[TextBox] HandleMouseWheelFromInput early exit");
             return false;
         }
 
@@ -3895,9 +4092,11 @@ public class TextBox : Control, IRenderDirtyBoundsHintProvider, ITextInputContro
         ClampOffsets(view.Layout, view.ViewportRect);
         if (MathF.Abs(before - _verticalOffset) <= 0.001f)
         {
+            Log.Debug("[TextBox] HandleMouseWheelFromInput no effective scroll change");
             return false;
         }
 
+        Log.Debug("[TextBox] HandleMouseWheelFromInput scrolled from {Before} to {After}", before, _verticalOffset);
         InvalidateVisual();
         return true;
     }

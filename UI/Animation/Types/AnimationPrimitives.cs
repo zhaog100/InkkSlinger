@@ -1,4 +1,5 @@
 using System;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
@@ -43,18 +44,22 @@ public enum KeyTimeType
 
 public readonly struct KeyTime : IEquatable<KeyTime>
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor(typeof(KeyTime));
+
     public static readonly KeyTime Uniform = new(KeyTimeType.Uniform, null);
     public static readonly KeyTime Paced = new(KeyTimeType.Paced, null);
 
     public KeyTime(TimeSpan timeSpan)
         : this(KeyTimeType.TimeSpan, timeSpan)
     {
+        Log.Debug("[KeyTime] Constructor with TimeSpan created: timeSpan={TimeSpan}", timeSpan);
     }
 
     private KeyTime(KeyTimeType type, TimeSpan? timeSpan)
     {
         Type = type;
         TimeSpan = timeSpan;
+        Log.Debug("[KeyTime] Private constructor created: type={KeyTimeType}, timeSpan={TimeSpan}", type, timeSpan);
     }
 
     public KeyTimeType Type { get; }
@@ -67,28 +72,37 @@ public readonly struct KeyTime : IEquatable<KeyTime>
 
     public bool Equals(KeyTime other)
     {
-        return Type == other.Type && Nullable.Equals(TimeSpan, other.TimeSpan);
+        var result = Type == other.Type && Nullable.Equals(TimeSpan, other.TimeSpan);
+        Log.Debug("[KeyTime] Equals called: other={Other}, result={Result}", other, result);
+        return result;
     }
 
     public override bool Equals(object? obj)
     {
-        return obj is KeyTime other && Equals(other);
+        var result = obj is KeyTime other && Equals(other);
+        Log.Debug("[KeyTime] Equals(object) called: obj={Obj}, result={Result}", obj, result);
+        return result;
     }
 
     public override int GetHashCode()
     {
-        return HashCode.Combine((int)Type, TimeSpan);
+        var result = HashCode.Combine((int)Type, TimeSpan);
+        Log.Debug("[KeyTime] GetHashCode called: result={HashCode}", result);
+        return result;
     }
 }
 
 public readonly struct Duration : IEquatable<Duration>
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor(typeof(Duration));
+
     public static readonly Duration Automatic = new(null, isAutomatic: true, isForever: false);
     public static readonly Duration Forever = new(null, isAutomatic: false, isForever: true);
 
     public Duration(TimeSpan timeSpan)
         : this(timeSpan, isAutomatic: false, isForever: false)
     {
+        Log.Debug("[Duration] Constructor with TimeSpan created: timeSpan={TimeSpan}", timeSpan);
     }
 
     private Duration(TimeSpan? timeSpan, bool isAutomatic, bool isForever)
@@ -96,6 +110,8 @@ public readonly struct Duration : IEquatable<Duration>
         TimeSpan = timeSpan;
         IsAutomatic = isAutomatic;
         IsForever = isForever;
+        Log.Debug("[Duration] Private constructor created: timeSpan={TimeSpan}, isAutomatic={IsAutomatic}, isForever={IsForever}",
+            timeSpan, isAutomatic, isForever);
     }
 
     public TimeSpan? TimeSpan { get; }
@@ -110,34 +126,44 @@ public readonly struct Duration : IEquatable<Duration>
 
     public bool Equals(Duration other)
     {
-        return Nullable.Equals(TimeSpan, other.TimeSpan) &&
-               IsAutomatic == other.IsAutomatic &&
-               IsForever == other.IsForever;
+        var result = Nullable.Equals(TimeSpan, other.TimeSpan) &&
+                     IsAutomatic == other.IsAutomatic &&
+                     IsForever == other.IsForever;
+        Log.Debug("[Duration] Equals called: other={Other}, result={Result}", other, result);
+        return result;
     }
 
     public override bool Equals(object? obj)
     {
-        return obj is Duration other && Equals(other);
+        var result = obj is Duration other && Equals(other);
+        Log.Debug("[Duration] Equals(object) called: obj={Obj}, result={Result}", obj, result);
+        return result;
     }
 
     public override int GetHashCode()
     {
-        return HashCode.Combine(TimeSpan, IsAutomatic, IsForever);
+        var result = HashCode.Combine(TimeSpan, IsAutomatic, IsForever);
+        Log.Debug("[Duration] GetHashCode called: result={HashCode}", result);
+        return result;
     }
 }
 
 public readonly struct RepeatBehavior : IEquatable<RepeatBehavior>
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor(typeof(RepeatBehavior));
+
     public static readonly RepeatBehavior Forever = new(null, null, true);
 
     public RepeatBehavior(double count)
         : this(count, null, false)
     {
+        Log.Debug("[RepeatBehavior] Constructor with count created: count={Count}", count);
     }
 
     public RepeatBehavior(TimeSpan duration)
         : this(null, duration, false)
     {
+        Log.Debug("[RepeatBehavior] Constructor with duration created: duration={Duration}", duration);
     }
 
     private RepeatBehavior(double? count, TimeSpan? duration, bool isForever)
@@ -145,6 +171,8 @@ public readonly struct RepeatBehavior : IEquatable<RepeatBehavior>
         Count = count;
         Duration = duration;
         IsForever = isForever;
+        Log.Debug("[RepeatBehavior] Private constructor created: count={Count}, duration={Duration}, isForever={IsForever}",
+            count, duration, isForever);
     }
 
     public double? Count { get; }
@@ -159,28 +187,37 @@ public readonly struct RepeatBehavior : IEquatable<RepeatBehavior>
 
     public bool Equals(RepeatBehavior other)
     {
-        return Nullable.Equals(Count, other.Count) &&
-               Nullable.Equals(Duration, other.Duration) &&
-               IsForever == other.IsForever;
+        var result = Nullable.Equals(Count, other.Count) &&
+                     Nullable.Equals(Duration, other.Duration) &&
+                     IsForever == other.IsForever;
+        Log.Debug("[RepeatBehavior] Equals called: other={Other}, result={Result}", other, result);
+        return result;
     }
 
     public override bool Equals(object? obj)
     {
-        return obj is RepeatBehavior other && Equals(other);
+        var result = obj is RepeatBehavior other && Equals(other);
+        Log.Debug("[RepeatBehavior] Equals(object) called: obj={Obj}, result={Result}", obj, result);
+        return result;
     }
 
     public override int GetHashCode()
     {
-        return HashCode.Combine(Count, Duration, IsForever);
+        var result = HashCode.Combine(Count, Duration, IsForever);
+        Log.Debug("[RepeatBehavior] GetHashCode called: result={HashCode}", result);
+        return result;
     }
 }
 
 internal readonly struct AnimationTarget
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor(typeof(AnimationTarget));
+
     public AnimationTarget(DependencyObject target, DependencyProperty property)
     {
         Target = target;
         Property = property;
+        Log.Debug("[AnimationTarget] Constructor created: target={Target}, property={Property}", target, property);
     }
 
     public DependencyObject Target { get; }
@@ -190,10 +227,13 @@ internal readonly struct AnimationTarget
 
 internal readonly struct StoryboardControlKey : IEquatable<StoryboardControlKey>
 {
+    private static readonly Serilog.ILogger Log = Logger.GetFor(typeof(StoryboardControlKey));
+
     public StoryboardControlKey(FrameworkElement scope, string name)
     {
         Scope = scope;
         Name = name;
+        Log.Debug("[StoryboardControlKey] Constructor created: scope={Scope}, name={Name}", scope, name);
     }
 
     public FrameworkElement Scope { get; }
@@ -202,17 +242,23 @@ internal readonly struct StoryboardControlKey : IEquatable<StoryboardControlKey>
 
     public bool Equals(StoryboardControlKey other)
     {
-        return ReferenceEquals(Scope, other.Scope) &&
-               string.Equals(Name, other.Name, StringComparison.Ordinal);
+        var result = ReferenceEquals(Scope, other.Scope) &&
+                     string.Equals(Name, other.Name, StringComparison.Ordinal);
+        Log.Debug("[StoryboardControlKey] Equals called: other={Other}, result={Result}", other, result);
+        return result;
     }
 
     public override bool Equals(object? obj)
     {
-        return obj is StoryboardControlKey other && Equals(other);
+        var result = obj is StoryboardControlKey other && Equals(other);
+        Log.Debug("[StoryboardControlKey] Equals(object) called: obj={Obj}, result={Result}", obj, result);
+        return result;
     }
 
     public override int GetHashCode()
     {
-        return HashCode.Combine(Scope, Name);
+        var result = HashCode.Combine(Scope, Name);
+        Log.Debug("[StoryboardControlKey] GetHashCode called: result={HashCode}", result);
+        return result;
     }
 }

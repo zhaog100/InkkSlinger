@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using InkkSlinger.Logging;
 
 namespace InkkSlinger;
 
@@ -15,17 +16,22 @@ internal static class AnimationPropertyPathResolver
     private static readonly Dictionary<string, Type> ElementTypeCache = new(StringComparer.Ordinal);
     private static readonly Dictionary<(Type OwnerType, string PropertyName), DependencyProperty?> DependencyPropertyCache = new();
     private static readonly Dictionary<(Type CurrentType, string? OwnerTypeName, string PropertyName), PropertyInfo?> PropertyCache = new();
+    private static readonly Serilog.ILogger Log = Logger.GetFor(typeof(AnimationPropertyPathResolver));
 
     public static AnimationValueSink? Resolve(object root, string propertyPath)
     {
+        Log.Debug("[AnimationPropertyPathResolver] Resolve called with root={RootType}, propertyPath={PropertyPath}", root?.GetType().Name, propertyPath);
+
         if (root == null || string.IsNullOrWhiteSpace(propertyPath))
         {
+            Log.Debug("[AnimationPropertyPathResolver] Resolve early return: root or propertyPath is null/empty");
             return null;
         }
 
         var segments = ParseSegments(propertyPath);
         if (segments.Count == 0)
         {
+            Log.Debug("[AnimationPropertyPathResolver] Resolve early return: no segments parsed from propertyPath={PropertyPath}", propertyPath);
             return null;
         }
 
@@ -34,54 +40,93 @@ internal static class AnimationPropertyPathResolver
         {
             if (current == null)
             {
+                Log.Debug("[AnimationPropertyPathResolver] Resolve early return: current is null at segment index {Index}", i);
                 return null;
             }
 
             var isLast = i == segments.Count - 1;
             var segment = segments[i];
+            Log.Debug("[AnimationPropertyPathResolver] Processing segment {Index}/{Total}: isLast={IsLast}, ownerType={OwnerType}, propertyName={PropertyName}, indicesCount={IndicesCount}",
+                i, segments.Count, isLast, segment.OwnerTypeName, segment.PropertyName, segment.Indices.Count);
+
             if (isLast)
             {
-                return ResolveTerminalSink(current, segment);
+                var result = ResolveTerminalSink(current, segment);
+                Log.Debug("[AnimationPropertyPathResolver] Resolve returning terminal sink: {Result}", result != null);
+                return result;
             }
 
             current = ResolveIntermediateValue(current, segment);
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] Resolve returning null after loop");
         return null;
     }
 
     private static AnimationValueSink? ResolveTerminalSink(object current, PathSegment segment)
     {
+        Log.Debug("[AnimationPropertyPathResolver] ResolveTerminalSink called with current={CurrentType}, ownerType={OwnerTypeName}, propertyName={PropertyName}",
+            current.GetType().Name, segment.OwnerTypeName, segment.PropertyName);
+
         if (current is DependencyObject dependencyObject)
         {
             var ownerType = segment.OwnerTypeName == null ? dependencyObject.GetType() : ResolveElementType(segment.OwnerTypeName);
+            Log.Debug("[AnimationPropertyPathResolver] Resolved ownerType={OwnerType} for DependencyObject path", ownerType.Name);
+
             var dp = ResolveDependencyPropertyOnType(ownerType, segment.PropertyName);
             if (dp != null)
             {
+                Log.Debug("[AnimationPropertyPathResolver] Found DependencyProperty={PropertyName} on type={OwnerType}", dp.Name, ownerType.Name);
                 return new DependencyPropertyAnimationSink(dependencyObject, dp);
             }
+            else
+            {
+                Log.Debug("[AnimationPropertyPathResolver] DependencyProperty not found: {PropertyName} on type={OwnerType}", segment.PropertyName, ownerType.Name);
+            }
+        }
+        else
+        {
+            Log.Debug("[AnimationPropertyPathResolver] Current is not DependencyObject, falling through to CLR property resolution");
         }
 
         var property = ResolveProperty(current.GetType(), segment.OwnerTypeName, segment.PropertyName);
-        if (property == null || !property.CanWrite || !property.CanRead)
+        if (property == null)
         {
+            Log.Debug("[AnimationPropertyPathResolver] CLR property not found: {PropertyName}", segment.PropertyName);
             return null;
         }
 
+        if (!property.CanWrite || !property.CanRead)
+        {
+            Log.Debug("[AnimationPropertyPathResolver] CLR property is not readable/writable: {PropertyName}, CanWrite={CanWrite}, CanRead={CanRead}",
+                property.Name, property.CanWrite, property.CanRead);
+            return null;
+        }
+
+        Log.Debug("[AnimationPropertyPathResolver] Using ClrPropertyAnimationSink for property={PropertyName} on type={DeclaringType}",
+            property.Name, property.DeclaringType?.Name);
         return new ClrPropertyAnimationSink(current, property);
     }
 
     private static object? ResolveIntermediateValue(object current, PathSegment segment)
     {
+        Log.Debug("[AnimationPropertyPathResolver] ResolveIntermediateValue called with current={CurrentType}, ownerType={OwnerTypeName}, propertyName={PropertyName}",
+            current.GetType().Name, segment.OwnerTypeName, segment.PropertyName);
+
         var property = ResolveProperty(current.GetType(), segment.OwnerTypeName, segment.PropertyName);
         if (property == null || !property.CanRead)
         {
+            Log.Debug("[AnimationPropertyPathResolver] ResolveIntermediateValue early return: property is null or not readable, property={PropertyName}, CanRead={CanRead}",
+                property?.Name, property?.CanRead);
             return null;
         }
 
         var value = property.GetValue(current);
+        Log.Debug("[AnimationPropertyPathResolver] Got intermediate value: {ValueType}", value?.GetType().Name ?? "null");
+
         if (segment.Indices.Count > 0)
         {
+            Log.Debug("[AnimationPropertyPathResolver] Applying {IndicesCount} indices to intermediate value", segment.Indices.Count);
             return ApplyIndices(value, segment.Indices);
         }
 
@@ -90,11 +135,15 @@ internal static class AnimationPropertyPathResolver
 
     private static PropertyInfo? ResolveProperty(Type currentType, string? ownerTypeName, string propertyName)
     {
+        Log.Debug("[AnimationPropertyPathResolver] ResolveProperty called with currentType={CurrentType}, ownerTypeName={OwnerTypeName}, propertyName={PropertyName}",
+            currentType.Name, ownerTypeName, propertyName);
+
         var cacheKey = (currentType, ownerTypeName, propertyName);
         lock (CacheSync)
         {
             if (PropertyCache.TryGetValue(cacheKey, out var cached))
             {
+                Log.Debug("[AnimationPropertyPathResolver] ResolveProperty cache hit: {CacheHit}", cached != null);
                 return cached;
             }
         }
@@ -104,37 +153,54 @@ internal static class AnimationPropertyPathResolver
 
         if (!string.IsNullOrWhiteSpace(ownerTypeName))
         {
+            Log.Debug("[AnimationPropertyPathResolver] Owner type specified: {OwnerTypeName}, resolving", ownerTypeName);
             var ownerType = ResolveElementType(ownerTypeName);
             if (ownerType.IsAssignableFrom(currentType))
             {
+                Log.Debug("[AnimationPropertyPathResolver] CurrentType is assignable from OwnerType, searching properties");
                 resolved = currentType.GetProperty(propertyName, flags) ?? ownerType.GetProperty(propertyName, flags);
+            }
+            else
+            {
+                Log.Debug("[AnimationPropertyPathResolver] CurrentType is NOT assignable from OwnerType, skipping");
             }
         }
 
-        resolved ??= currentType.GetProperty(propertyName, flags);
+        if (resolved == null)
+        {
+            Log.Debug("[AnimationPropertyPathResolver] No explicit owner or not found, searching on currentType directly");
+            resolved = currentType.GetProperty(propertyName, flags);
+        }
+
         lock (CacheSync)
         {
             PropertyCache[cacheKey] = resolved;
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] ResolveProperty result: {PropertyName}, resolved={Resolved}", propertyName, resolved != null);
         return resolved;
     }
 
     private static Type ResolveElementType(string typeName)
     {
+        Log.Debug("[AnimationPropertyPathResolver] ResolveElementType called with typeName={TypeName}", typeName);
+
         lock (CacheSync)
         {
             if (ElementTypeCache.TryGetValue(typeName, out var cached))
             {
+                Log.Debug("[AnimationPropertyPathResolver] ResolveElementType cache hit: {TypeName} -> {CachedType}", typeName, cached.Name);
                 return cached;
             }
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] Searching for type in UIElement assembly: {TypeName}", typeName);
         var type = typeof(UIElement).Assembly
             .GetTypes()
             .FirstOrDefault(t => t.IsPublic && string.Equals(t.Name, typeName, StringComparison.Ordinal));
         if (type != null)
         {
+            Log.Debug("[AnimationPropertyPathResolver] Type resolved: {TypeName} -> {FoundType}", typeName, type.Name);
             lock (CacheSync)
             {
                 ElementTypeCache[typeName] = type;
@@ -143,28 +209,38 @@ internal static class AnimationPropertyPathResolver
             return type;
         }
 
+        Log.Error("[AnimationPropertyPathResolver] Type could not be resolved for target property path: {TypeName}", typeName);
         throw new InvalidOperationException($"Type '{typeName}' could not be resolved for target property path.");
     }
 
     private static DependencyProperty? ResolveDependencyPropertyOnType(Type ownerType, string propertyName)
     {
+        Log.Debug("[AnimationPropertyPathResolver] ResolveDependencyPropertyOnType called with ownerType={OwnerType}, propertyName={PropertyName}",
+            ownerType.Name, propertyName);
+
         var cacheKey = (ownerType, propertyName);
         lock (CacheSync)
         {
             if (DependencyPropertyCache.TryGetValue(cacheKey, out var cached))
             {
+                Log.Debug("[AnimationPropertyPathResolver] ResolveDependencyPropertyOnType cache hit: {PropertyName} on {OwnerType}, found={Found}",
+                    propertyName, ownerType.Name, cached != null);
                 return cached;
             }
         }
 
         var fieldName = propertyName + "Property";
+        Log.Debug("[AnimationPropertyPathResolver] Looking for static field: {FieldName}", fieldName);
+
         DependencyProperty? resolved = null;
         for (var current = ownerType; current != null; current = current.BaseType)
         {
+            Log.Debug("[AnimationPropertyPathResolver] Searching in type: {CurrentType}", current.Name);
             var field = current.GetField(fieldName, BindingFlags.Public | BindingFlags.Static);
             if (field?.FieldType == typeof(DependencyProperty))
             {
                 resolved = (DependencyProperty?)field.GetValue(null);
+                Log.Debug("[AnimationPropertyPathResolver] Found DependencyProperty field in type={FoundInType}, resolved={Resolved}", current.Name, resolved != null);
                 break;
             }
         }
@@ -174,19 +250,24 @@ internal static class AnimationPropertyPathResolver
             DependencyPropertyCache[cacheKey] = resolved;
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] ResolveDependencyPropertyOnType result for {PropertyName} on {OwnerType}: {Found}", propertyName, ownerType.Name, resolved != null);
         return resolved;
     }
 
     private static IReadOnlyList<PathSegment> ParseSegments(string propertyPath)
     {
+        Log.Debug("[AnimationPropertyPathResolver] ParseSegments called with propertyPath={PropertyPath}", propertyPath);
+
         lock (CacheSync)
         {
             if (ParsedSegmentsCache.TryGetValue(propertyPath, out var cached))
             {
+                Log.Debug("[AnimationPropertyPathResolver] ParseSegments cache hit: {PropertyPath} -> {SegmentCount} segments", propertyPath, cached.Count);
                 return cached;
             }
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] Parsing property path: {PropertyPath}", propertyPath);
         var segments = new List<string>();
         var start = 0;
         var parenDepth = 0;
@@ -217,6 +298,7 @@ internal static class AnimationPropertyPathResolver
                 if (token.Length > 0)
                 {
                     segments.Add(token);
+                    Log.Debug("[AnimationPropertyPathResolver] Added token: {Token}, total segments so far: {Count}", token, segments.Count);
                 }
 
                 start = i + 1;
@@ -227,9 +309,16 @@ internal static class AnimationPropertyPathResolver
         if (last.Length > 0)
         {
             segments.Add(last);
+            Log.Debug("[AnimationPropertyPathResolver] Added final token: {Token}, total segments: {Count}", last, segments.Count);
+        }
+        else
+        {
+            Log.Debug("[AnimationPropertyPathResolver] No final token to add");
         }
 
         var parsed = segments.Select(ParseSegment).ToArray();
+        Log.Debug("[AnimationPropertyPathResolver] Parsed {SegmentCount} segments from propertyPath", parsed.Length);
+
         lock (CacheSync)
         {
             ParsedSegmentsCache[propertyPath] = parsed;
@@ -240,6 +329,8 @@ internal static class AnimationPropertyPathResolver
 
     private static PathSegment ParseSegment(string token)
     {
+        Log.Debug("[AnimationPropertyPathResolver] ParseSegment called with token={Token}", token);
+
         var indices = new List<PathIndexToken>();
         var baseToken = token.Trim();
 
@@ -249,31 +340,38 @@ internal static class AnimationPropertyPathResolver
             var openBracket = closeBracket ? baseToken.LastIndexOf('[') : -1;
             if (!closeBracket || openBracket < 0)
             {
+                Log.Debug("[AnimationPropertyPathResolver] ParseSegment breaking on bracket check: closeBracket={CloseBracket}, openBracket={OpenBracket}", closeBracket, openBracket);
                 break;
             }
 
             var indexText = baseToken[(openBracket + 1)..^1].Trim();
             if (indexText.Length == 0)
             {
+                Log.Debug("[AnimationPropertyPathResolver] ParseSegment breaking on empty index text");
                 break;
             }
 
             if (int.TryParse(indexText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric))
             {
+                Log.Debug("[AnimationPropertyPathResolver] ParseSegment adding numeric index: {NumericIndex}", numeric);
                 indices.Insert(0, new PathIndexToken(numeric));
             }
             else
             {
+                var cleanedIndex = indexText;
                 if ((indexText.StartsWith("'", StringComparison.Ordinal) && indexText.EndsWith("'", StringComparison.Ordinal)) ||
                     (indexText.StartsWith("\"", StringComparison.Ordinal) && indexText.EndsWith("\"", StringComparison.Ordinal)))
                 {
-                    indexText = indexText[1..^1];
+                    cleanedIndex = indexText[1..^1];
+                    Log.Debug("[AnimationPropertyPathResolver] ParseSegment stripped quotes from string index: {CleanedIndex}", cleanedIndex);
                 }
 
-                indices.Insert(0, new PathIndexToken(indexText));
+                Log.Debug("[AnimationPropertyPathResolver] ParseSegment adding string index: {StringIndex}", cleanedIndex);
+                indices.Insert(0, new PathIndexToken(cleanedIndex));
             }
 
             baseToken = baseToken[..openBracket].Trim();
+            Log.Debug("[AnimationPropertyPathResolver] ParseSegment baseToken after bracket removal: {BaseToken}", baseToken);
         }
 
         if (baseToken.StartsWith("(", StringComparison.Ordinal) &&
@@ -283,47 +381,75 @@ internal static class AnimationPropertyPathResolver
             var dot = inner.IndexOf('.');
             if (dot > 0)
             {
-                return new PathSegment(inner[..dot].Trim(), inner[(dot + 1)..].Trim(), indices);
+                var ownerType = inner[..dot].Trim();
+                var propertyName = inner[(dot + 1)..].Trim();
+                Log.Debug("[AnimationPropertyPathResolver] ParseSegment returning PathSegment with owner type: {OwnerType}, property: {PropertyName}, indices: {IndicesCount}",
+                    ownerType, propertyName, indices.Count);
+                return new PathSegment(ownerType, propertyName, indices);
+            }
+            else
+            {
+                Log.Debug("[AnimationPropertyPathResolver] ParseSegment found parens but no dot, using whole as property name");
             }
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] ParseSegment returning PathSegment with no owner type, property: {BaseToken}, indices: {IndicesCount}", baseToken, indices.Count);
         return new PathSegment(null, baseToken, indices);
     }
 
     private static object? ApplyIndices(object? value, IReadOnlyList<PathIndexToken> indices)
     {
+        Log.Debug("[AnimationPropertyPathResolver] ApplyIndices called with valueType={ValueType}, indicesCount={IndicesCount}",
+            value?.GetType().Name ?? "null", indices.Count);
+
         var current = value;
         foreach (var index in indices)
         {
+            var indexDesc = index.StringValue ?? (index.TryGetInt32(out var n) ? n.ToString() : "unknown");
+            Log.Debug("[AnimationPropertyPathResolver] ApplyIndices processing index: {IndexType}, current={CurrentType}",
+                indexDesc, current?.GetType().Name ?? "null");
+
             current = ApplySingleIndex(current, index);
             if (current == null)
             {
+                Log.Debug("[AnimationPropertyPathResolver] ApplyIndices early return: null result from ApplySingleIndex");
                 return null;
             }
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] ApplyIndices returning: {ResultType}", current?.GetType().Name ?? "null");
         return current;
     }
 
     private static object? ApplySingleIndex(object? value, PathIndexToken index)
     {
+        Log.Debug("[AnimationPropertyPathResolver] ApplySingleIndex called with valueType={ValueType}", value?.GetType().Name ?? "null");
+
         if (value == null)
         {
+            Log.Debug("[AnimationPropertyPathResolver] ApplySingleIndex early return: value is null");
             return null;
         }
 
         if (index.TryGetInt32(out var numericIndex))
         {
+            Log.Debug("[AnimationPropertyPathResolver] ApplySingleIndex numeric index: {NumericIndex}", numericIndex);
+
             if (value is IList list)
             {
+                Log.Debug("[AnimationPropertyPathResolver] Value is IList with Count={Count}", list.Count);
                 if (numericIndex >= 0 && numericIndex < list.Count)
                 {
-                    return list[numericIndex];
+                    var result = list[numericIndex];
+                    Log.Debug("[AnimationPropertyPathResolver] IList index access succeeded: {ResultType}", result?.GetType().Name ?? "null");
+                    return result;
                 }
 
+                Log.Debug("[AnimationPropertyPathResolver] IList index out of range: {Index} >= {Count}", numericIndex, list.Count);
                 return null;
             }
 
+            Log.Debug("[AnimationPropertyPathResolver] Value is not IList, searching for int indexer");
             var intIndexer = value.GetType()
                 .GetDefaultMembers()
                 .OfType<PropertyInfo>()
@@ -334,23 +460,32 @@ internal static class AnimationPropertyPathResolver
                 });
             if (intIndexer != null)
             {
-                return intIndexer.GetValue(value, new object[] { numericIndex });
+                var result = intIndexer.GetValue(value, new object[] { numericIndex });
+                Log.Debug("[AnimationPropertyPathResolver] Int indexer found and invoked: {ResultType}", result?.GetType().Name ?? "null");
+                return result;
             }
 
+            Log.Debug("[AnimationPropertyPathResolver] No int indexer found on type={Type}", value.GetType().Name);
             return null;
         }
 
         var key = index.StringValue;
         if (key == null)
         {
+            Log.Debug("[AnimationPropertyPathResolver] ApplySingleIndex early return: string key is null");
             return null;
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] ApplySingleIndex string key: {Key}", key);
+
         if (value is IDictionary dictionary)
         {
-            return dictionary.Contains(key) ? dictionary[key] : null;
+            var contains = dictionary.Contains(key);
+            Log.Debug("[AnimationPropertyPathResolver] IDictionary contains key={Contains}", contains);
+            return contains ? dictionary[key] : null;
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] Value is not IDictionary, searching for string indexer");
         var stringIndexer = value.GetType()
             .GetDefaultMembers()
             .OfType<PropertyInfo>()
@@ -361,9 +496,12 @@ internal static class AnimationPropertyPathResolver
             });
         if (stringIndexer != null)
         {
-            return stringIndexer.GetValue(value, new object[] { key });
+            var result = stringIndexer.GetValue(value, new object[] { key });
+            Log.Debug("[AnimationPropertyPathResolver] String indexer found and invoked: {ResultType}", result?.GetType().Name ?? "null");
+            return result;
         }
 
+        Log.Debug("[AnimationPropertyPathResolver] No string indexer found on type={Type}", value.GetType().Name);
         return null;
     }
 
